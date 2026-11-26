@@ -20,3 +20,4 @@ __pycache__/
 *.tar.gz
 *.xlsx
 _analisis/
+!Documentos/**/*.xlsx
