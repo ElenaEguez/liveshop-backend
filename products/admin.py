@@ -1,5 +1,37 @@
+from django import forms
 from django.contrib import admin
+from .internal_code import DuplicateInternalCode, resolve_internal_code
 from .models import Category, Product, ProductImage, Inventory, ProductVariant
+
+
+class ProductAdminForm(forms.ModelForm):
+    class Meta:
+        model = Product
+        fields = '__all__'
+
+    def clean_internal_code(self):
+        raw = self.cleaned_data.get('internal_code')
+        vendor = self.cleaned_data.get('vendor') or getattr(self.instance, 'vendor', None)
+        if vendor is None:
+            return raw
+        is_create = not self.instance.pk
+        previous = None
+        if not is_create:
+            previous = (
+                Product.objects.filter(pk=self.instance.pk)
+                .values_list('internal_code', flat=True)
+                .first()
+            )
+        try:
+            return resolve_internal_code(
+                vendor_id=vendor.id,
+                raw=raw,
+                previous=previous,
+                exclude_pk=self.instance.pk,
+                is_create=is_create,
+            )
+        except DuplicateInternalCode as exc:
+            raise forms.ValidationError(str(exc)) from exc
 
 @admin.register(Category)
 class CategoryAdmin(admin.ModelAdmin):
@@ -15,6 +47,7 @@ class ProductVariantInline(admin.TabularInline):
 
 @admin.register(Product)
 class ProductAdmin(admin.ModelAdmin):
+    form = ProductAdminForm
     inlines = [ProductVariantInline]
     list_display = ['name', 'vendor', 'category', 'price', 'barcode', 'stock', 'is_active', 'created_at']
     list_filter = ['is_active', 'category', 'vendor']

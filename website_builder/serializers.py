@@ -255,7 +255,7 @@ class CartOrderDetailSerializer(serializers.ModelSerializer):
         if obj.payment_method != 'efectivo' and obj.vendor.payment_qr_image:
             request = self.context.get('request')
             url = obj.vendor.payment_qr_image.url
-            return request.build_absolute_uri(url) if request else url
+            return secure_absolute_uri(request, url) if request else url
         return None
 
     def get_payment_receipt_url(self, obj):

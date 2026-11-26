@@ -122,7 +122,85 @@ class ProductSerializer(serializers.ModelSerializer):
                 attrs.pop('price', None)
         elif self.instance is None and attrs.get('price') in (None, ''):
             raise serializers.ValidationError({'price': 'Este campo es requerido.'})
+        self._apply_internal_code(attrs)
+        self._validate_active_requires_price(attrs)
         return attrs
+
+    def _final_price(self, attrs):
+        if 'price' in attrs:
+            value = attrs['price']
+            if value in (None, ''):
+                return Decimal('0')
+            return Decimal(str(value))
+        if self.instance is not None:
+            return self.instance.price if self.instance.price is not None else Decimal('0')
+        return Decimal('0')
+
+    def _final_flag(self, attrs, name, *, default_on_create=True):
+        if name in attrs:
+            return bool(attrs[name])
+        if self.instance is not None:
+            return bool(getattr(self.instance, name))
+        return default_on_create
+
+    def _validate_active_requires_price(self, attrs):
+        """Activo en algún canal exige price > 0. No bloquea editar descripción de
+        productos ya activos a Bs 0 (datos históricos) si no se reactivan ni se
+        baja el precio."""
+        channel_flags = (
+            'is_active', 'is_active_live', 'is_active_pos', 'is_active_web',
+        )
+        price = self._final_price(attrs)
+        any_active = any(self._final_flag(attrs, name) for name in channel_flags)
+        if not any_active or price > 0:
+            return
+
+        is_create = self.instance is None
+        price_touched = 'price' in attrs
+        activating = False
+        for name in channel_flags:
+            if name not in attrs:
+                continue
+            new_val = bool(attrs[name])
+            old_val = False if is_create else bool(getattr(self.instance, name))
+            if new_val and not old_val:
+                activating = True
+                break
+
+        if is_create or price_touched or activating:
+            raise serializers.ValidationError({
+                'price': (
+                    'No se puede activar un producto con precio Bs 0,00. '
+                    'Cargue el precio o deje el producto inactivo.'
+                ),
+            })
+
+    def _apply_internal_code(self, attrs):
+        from .internal_code import DuplicateInternalCode, resolve_internal_code
+
+        is_create = self.instance is None
+        if not is_create and 'internal_code' not in attrs:
+            return
+        vendor = self.instance.vendor if self.instance is not None else self._vendor_from_context()
+        if vendor is None:
+            return
+        raw = attrs.get('internal_code', '' if is_create else self.instance.internal_code)
+        previous = None if is_create else self.instance.internal_code
+        try:
+            attrs['internal_code'] = resolve_internal_code(
+                vendor_id=vendor.id,
+                raw=raw,
+                previous=previous,
+                exclude_pk=None if is_create else self.instance.pk,
+                is_create=is_create,
+            )
+        except DuplicateInternalCode as exc:
+            raise serializers.ValidationError({
+                'detail': str(exc),
+                'internal_code': str(exc),
+                'existing_product_id': exc.product.pk,
+                'existing_product_name': exc.product.name,
+            }) from exc
 
     def get_stock_disponible(self, obj):
         from .inventory_stock import variant_stock_breakdown
