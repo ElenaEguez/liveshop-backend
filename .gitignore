@@ -12,3 +12,15 @@ vendor_logos/
 venv/
 *.pyc
 __pycache__/
+
+# SQLite WAL mode - NUNCA borrar, son datos reales
+db.sqlite3-shm
+db.sqlite3-wal
+db.sqlite3-journal
+
+# Runtime
+celerybeat-schedule
+celerybeat-schedule-shm
+celerybeat-schedule-wal
+*.sock
+*.sock.lock
