@@ -191,8 +191,11 @@ CSRF_TRUSTED_ORIGINS = env.list('CSRF_TRUSTED_ORIGINS', default=[
     'http://srv1544228.hstgr.cloud',
 ])
 
-# Nginx / reverse proxy: Django must see HTTPS for build_absolute_uri (media logos, etc.)
+# Nginx / reverse proxy: Django must see HTTPS for build_absolute_uri (media logos, etc.).
+# Harmless locally: without X-Forwarded-Proto, request.is_secure() stays False.
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+# Trust Host from the proxy only outside DEBUG so local runserver keeps working.
+USE_X_FORWARDED_HOST = not DEBUG
 
 # CORS settings - frontend runs on Angular dev server
 CORS_ALLOWED_ORIGINS = env.list('CORS_ALLOWED_ORIGINS', default=[
