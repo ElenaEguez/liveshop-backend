@@ -12,6 +12,7 @@ from rest_framework.views import APIView
 from rest_framework.pagination import PageNumberPagination
 from django.db.models import Q, Sum, Min, Count, Prefetch
 from django.db.models.deletion import ProtectedError
+from django.shortcuts import get_object_or_404
 from .models import Category, Product, ProductImage, Inventory, ProductVariant
 from vendors.permissions import get_vendor_for_user
 from vendors.models import Almacen
@@ -784,12 +785,15 @@ class InventoryAdjustView(APIView):
     def patch(self, request, pk):
         from products.stock_service import StockError, apply_stock_delta, product_has_variants
 
-        try:
-            inv = Inventory.objects.select_related(
-                'product', 'almacen',
-            ).get(pk=pk)
-        except Inventory.DoesNotExist:
-            return Response({'error': 'Inventario no encontrado'}, status=404)
+        vendor = get_vendor_for_user(request.user)
+        if not vendor:
+            return Response({'error': 'Sin perfil de vendedor asociado.'}, status=403)
+
+        inv = get_object_or_404(
+            Inventory.objects.select_related('product', 'almacen'),
+            pk=pk,
+            product__vendor=vendor,
+        )
 
         if product_has_variants(inv.product_id):
             return Response(
@@ -848,10 +852,15 @@ class VariantStockAdjustView(APIView):
     def patch(self, request, pk):
         from products.stock_service import StockError, apply_stock_delta
 
-        try:
-            variante = ProductVariant.objects.select_related('product').get(pk=pk)
-        except ProductVariant.DoesNotExist:
-            return Response({'error': 'Variante no encontrada'}, status=404)
+        vendor = get_vendor_for_user(request.user)
+        if not vendor:
+            return Response({'error': 'Sin perfil de vendedor asociado.'}, status=403)
+
+        variante = get_object_or_404(
+            ProductVariant.objects.select_related('product'),
+            pk=pk,
+            product__vendor=vendor,
+        )
 
         cantidad = request.data.get('cantidad', 0)
         nota = request.data.get('nota', 'Ajuste manual')
