@@ -122,7 +122,35 @@ class ProductSerializer(serializers.ModelSerializer):
                 attrs.pop('price', None)
         elif self.instance is None and attrs.get('price') in (None, ''):
             raise serializers.ValidationError({'price': 'Este campo es requerido.'})
+        self._apply_internal_code(attrs)
         return attrs
+
+    def _apply_internal_code(self, attrs):
+        from .internal_code import DuplicateInternalCode, resolve_internal_code
+
+        is_create = self.instance is None
+        if not is_create and 'internal_code' not in attrs:
+            return
+        vendor = self.instance.vendor if self.instance is not None else self._vendor_from_context()
+        if vendor is None:
+            return
+        raw = attrs.get('internal_code', '' if is_create else self.instance.internal_code)
+        previous = None if is_create else self.instance.internal_code
+        try:
+            attrs['internal_code'] = resolve_internal_code(
+                vendor_id=vendor.id,
+                raw=raw,
+                previous=previous,
+                exclude_pk=None if is_create else self.instance.pk,
+                is_create=is_create,
+            )
+        except DuplicateInternalCode as exc:
+            raise serializers.ValidationError({
+                'detail': str(exc),
+                'internal_code': str(exc),
+                'existing_product_id': exc.product.pk,
+                'existing_product_name': exc.product.name,
+            }) from exc
 
     def get_stock_disponible(self, obj):
         from .inventory_stock import variant_stock_breakdown
