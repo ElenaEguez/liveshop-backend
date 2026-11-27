@@ -64,6 +64,10 @@ class ProductSerializer(serializers.ModelSerializer):
     variantes = serializers.SerializerMethodField()
     stock_disponible = serializers.SerializerMethodField()
     stock_real = serializers.SerializerMethodField()
+    # Falla 11 (auditoría): "stock" dejó de ser la columna Product.stock
+    # (desactualizada); ahora es el mismo cálculo que stock_real. Solo
+    # lectura, no se escribe nada — la columna sigue existiendo tal cual.
+    stock = serializers.SerializerMethodField()
 
     class Meta:
         model = Product
@@ -207,16 +211,15 @@ class ProductSerializer(serializers.ModelSerializer):
         return variant_stock_breakdown(obj.id)['disponible_total']
 
     def get_stock_real(self, obj):
-        from django.db.models import Sum
-        from .models import Inventory
+        bulk = self.context.get('stock_real_bulk')
+        if bulk is not None:
+            return bulk.get(obj.id, 0)
+        from .inventory_stock import bulk_stock_real
+        return bulk_stock_real([obj.id]).get(obj.id, 0)
 
-        agg = Inventory.objects.filter(
-            product=obj,
-            is_active=True,
-        ).aggregate(
-            total=Sum('quantity'),
-        )
-        return int(agg['total'] or 0)
+    def get_stock(self, obj):
+        """Falla 11: mismo valor que stock_real, no la columna Product.stock."""
+        return self.get_stock_real(obj)
 
     def get_variantes(self, obj):
         qs = obj.variant_objects.filter(is_active=True).order_by('id')

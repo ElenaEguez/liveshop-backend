@@ -401,6 +401,23 @@ def _breakdown_from_parts(
     }
 
 
+def bulk_stock_real(product_ids: list[int]) -> dict[int, int]:
+    """
+    Suma de Inventory.quantity activo por producto (sin restar reservas), en
+    una sola query. Falla 11 (auditoría): es el valor real que debe mostrar
+    "stock" en la API en vez de la columna Product.stock, que queda obsoleta.
+    """
+    ids = [int(p) for p in product_ids if p]
+    if not ids:
+        return {}
+    rows = (
+        Inventory.objects.filter(product_id__in=ids, is_active=True)
+        .values('product_id')
+        .annotate(total=Sum('quantity'))
+    )
+    return {row['product_id']: int(row['total'] or 0) for row in rows}
+
+
 def bulk_variant_stock_breakdown(
     product_ids: list[int],
     almacen_id=None,

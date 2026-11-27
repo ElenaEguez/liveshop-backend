@@ -138,6 +138,15 @@ class ProductViewSet(viewsets.ModelViewSet):
         context['request'] = self.request
         return context
 
+    def get_serializer(self, *args, **kwargs):
+        serializer = super().get_serializer(*args, **kwargs)
+        instance = args[0] if args else kwargs.get('instance')
+        if instance is not None:
+            from .inventory_stock import bulk_stock_real
+            productos = [instance] if isinstance(instance, Product) else list(instance)
+            serializer.context['stock_real_bulk'] = bulk_stock_real([p.id for p in productos])
+        return serializer
+
     def _parse_variants(self, request):
         variants_raw = request.data.get('variants', '[]')
         if isinstance(variants_raw, str):
