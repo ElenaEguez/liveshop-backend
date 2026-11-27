@@ -203,3 +203,45 @@ class ProductVariant(models.Model):
     def __str__(self):
         parts = [p for p in [self.talla, self.color] if p]
         return f"{self.product.name} — {' / '.join(parts)}" if parts else self.product.name
+
+
+class DescuentoPrecio(models.Model):
+    """
+    Promoción de precio (Fase 2B): porcentaje o monto fijo sobre productos y/o
+    categorías de un vendor, por canal, con activación manual y/o por fechas.
+    No confundir con vendors.Promocion (banner del carrusel del Live).
+    """
+    TIPO_CHOICES = [
+        ('porcentaje', 'Porcentaje'),
+        ('monto', 'Monto fijo'),
+    ]
+
+    vendor = models.ForeignKey(
+        Vendor, on_delete=models.CASCADE,
+        related_name='descuentos_precio',
+    )
+    nombre = models.CharField(max_length=100)
+    tipo = models.CharField(max_length=20, choices=TIPO_CHOICES)
+    valor = models.DecimalField(max_digits=10, decimal_places=2)
+    productos = models.ManyToManyField(
+        Product, blank=True, related_name='descuentos_precio',
+    )
+    categorias = models.ManyToManyField(
+        Category, blank=True, related_name='descuentos_precio',
+    )
+    aplica_web = models.BooleanField(default=True)
+    aplica_pos = models.BooleanField(default=False)
+    aplica_live = models.BooleanField(default=False)
+    fecha_inicio = models.DateField(null=True, blank=True)
+    fecha_fin = models.DateField(null=True, blank=True)
+    activa = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Promoción de precio'
+        verbose_name_plural = 'Promociones de precio'
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.nombre} ({self.get_tipo_display()} {self.valor})"
