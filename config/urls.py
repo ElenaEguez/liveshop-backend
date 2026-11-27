@@ -43,5 +43,6 @@ urlpatterns = [
         path('pos/', include('payments.pos_urls')),
         path('gastos/', include('payments.gastos_urls')),
         path('cupones/', include('payments.cupones_urls')),
+        path('reporting/', include('reporting.urls')),
     ])),
 ] + static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

@@ -66,6 +66,7 @@ INSTALLED_APPS = [
     'notifications',
     'website_builder',
     'compras.apps.ComprasConfig',
+    'reporting',
 ]
 
 MIDDLEWARE = [
