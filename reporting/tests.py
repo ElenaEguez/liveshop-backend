@@ -342,3 +342,60 @@ class DashboardReportingViewTestCase(APITestCase):
         self.client.force_authenticate(user=suelto)
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+
+class ProductosVendidosSinCostoTestCase(TestCase):
+    """Falla 10 (auditoría): no inflar el margen cuando falta el costo."""
+
+    def test_producto_sin_costo_no_cuenta_en_utilidad_pero_se_reporta(self):
+        vendor = _make_vendor()
+        sucursal = Sucursal.objects.create(vendor=vendor, nombre='Central', es_principal=True)
+        producto_con_costo = Product.objects.create(
+            vendor=vendor, name='Con costo', price=Decimal('100'),
+            sku=f'CC-{uuid.uuid4().hex[:6]}', stock=5,
+        )
+        producto_sin_costo = Product.objects.create(
+            vendor=vendor, name='Sin costo', price=Decimal('50'),
+            sku=f'SC-{uuid.uuid4().hex[:6]}', stock=5,
+        )
+        venta = VentaPOS.objects.create(
+            vendor=vendor, sucursal=sucursal, numero_ticket='T0001',
+            subtotal=Decimal('150.00'), total=Decimal('150.00'), status='completada',
+        )
+        VentaPOSItem.objects.create(
+            venta=venta, product=producto_con_costo, cantidad=1,
+            precio_unitario=Decimal('100.00'), costo_unitario=Decimal('60.00'),
+            subtotal=Decimal('100.00'),
+        )
+        VentaPOSItem.objects.create(
+            venta=venta, product=producto_sin_costo, cantidad=1,
+            precio_unitario=Decimal('50.00'), costo_unitario=None,
+            subtotal=Decimal('50.00'),
+        )
+
+        r = resumen(vendor, DESDE, HASTA, 'pos')
+        self.assertEqual(r['productos_vendidos_sin_costo'], 1)
+        self.assertEqual(r['pct_ventas_con_costo'], Decimal('50.00'))
+        # Costo solo del producto que sí tiene costo cargado.
+        self.assertEqual(r['costo'], Decimal('60.00'))
+        self.assertIsNotNone(r['utilidad_bruta'])
+
+    def test_sin_ninguna_venta_con_costo_utilidad_bruta_es_none(self):
+        vendor = _make_vendor()
+        sucursal = Sucursal.objects.create(vendor=vendor, nombre='Central', es_principal=True)
+        producto = Product.objects.create(
+            vendor=vendor, name='Sin costo', price=Decimal('50'),
+            sku=f'SC-{uuid.uuid4().hex[:6]}', stock=5,
+        )
+        venta = VentaPOS.objects.create(
+            vendor=vendor, sucursal=sucursal, numero_ticket='T0002',
+            subtotal=Decimal('50.00'), total=Decimal('50.00'), status='completada',
+        )
+        VentaPOSItem.objects.create(
+            venta=venta, product=producto, cantidad=1,
+            precio_unitario=Decimal('50.00'), costo_unitario=None,
+            subtotal=Decimal('50.00'),
+        )
+        r = resumen(vendor, DESDE, HASTA, 'pos')
+        self.assertIsNone(r['utilidad_bruta'])
+        self.assertEqual(r['productos_vendidos_sin_costo'], 1)
