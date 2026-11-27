@@ -509,19 +509,29 @@ def fulfill_reservation_sale(
     notas: str,
     almacen=None,
 ) -> None:
-    """Entrega Live: descuenta stock real, libera reserva y registra kardex."""
+    """
+    Entrega Live: descuenta stock real, libera reserva y registra kardex.
+
+    El descuento respeta el método de costeo del vendor (PEPS/UEPS) y solo
+    consume lotes de almacenes habilitados para Live/Web (ver products/costing.py).
+    La reserva se libera del lote "primario" (igual que antes: reserve_stock la
+    incrementó ahí); el stock físico se descuenta por costing, que puede repartir
+    la cantidad entre varios lotes con costo ponderado, igual que POS.
+    """
     qty = int(quantity)
     inv = get_primary_inventory(product.id, almacen.id if almacen else None)
     if not inv:
         raise StockError('Sin inventario para confirmar la venta.')
     release_reservation(product, qty, inv.almacen)
-    apply_stock_delta(
+
+    from .costing import consumir_stock_venta
+    consumir_stock_venta(
+        vendor=product.vendor,
         product=product,
-        almacen=inv.almacen,
-        delta=-qty,
+        quantity=qty,
+        canal='live',
         variant=variant,
         usuario=usuario,
-        motivo='venta_live',
         documento_ref=documento_ref,
         notas=notas,
     )

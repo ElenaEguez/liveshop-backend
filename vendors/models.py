@@ -246,6 +246,11 @@ class Almacen(models.Model):
     )
     nombre = models.CharField(max_length=100)
     activo = models.BooleanField(default=True)
+    disponible_live_web = models.BooleanField(
+        default=True,
+        verbose_name='Vende en Live y tienda web',
+        help_text='Si está desmarcado, Live y la tienda web no consumen lotes de este almacén.',
+    )
 
     class Meta:
         verbose_name = 'Almacén'

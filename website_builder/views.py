@@ -17,6 +17,7 @@ from asgiref.sync import async_to_sync
 
 from vendors.models import Vendor
 from products.models import Product, ProductVariant, Category
+from products.costing import consumir_stock_venta
 from products.stock_service import (
     StockError,
     apply_stock_delta,
@@ -282,9 +283,9 @@ class PublicCheckoutView(APIView):
                 total_amount=total,
             )
 
-            # ── Create items and decrement stock ──────────────────────────
+            # ── Create items and decrement stock (PEPS/UEPS del vendor, D3) ─
             for item in resolved:
-                CartOrderItem.objects.create(
+                cart_item = CartOrderItem.objects.create(
                     order=order,
                     product=item['product'],
                     variant_id=item['variant_id'],
@@ -292,19 +293,15 @@ class PublicCheckoutView(APIView):
                     unit_price=item['unit_price'],
                     subtotal=item['subtotal'],
                 )
-                inv = get_primary_inventory(item['product'].id)
-                if not inv or not inv.almacen:
-                    raise StockError(
-                        f"Sin almacén de inventario para '{item['product'].name}'."
-                    )
                 try:
-                    apply_stock_delta(
+                    consumir_stock_venta(
+                        vendor=vendor,
                         product=item['product'],
-                        almacen=inv.almacen,
-                        delta=-int(item['quantity']),
+                        quantity=int(item['quantity']),
+                        canal='web',
                         variant=item['variant'],
-                        motivo='venta_web',
-                        documento_ref=f'WEB-{order.id}',
+                        usuario=request.user if request.user.is_authenticated else None,
+                        documento_ref=f'WEB-{order.id}-{cart_item.id}',
                         notas=f'Pedido web #{order.id}',
                     )
                 except StockError as exc:
