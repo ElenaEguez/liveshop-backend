@@ -123,6 +123,14 @@ class CartOrderItem(models.Model):
     quantity = models.PositiveIntegerField()
     unit_price = models.DecimalField(max_digits=10, decimal_places=2)
     subtotal = models.DecimalField(max_digits=10, decimal_places=2)
+    # Fase 2B (objetivo 2B-C): precio antes de la promoción y cuál se aplicó.
+    # Nullable: pedidos anteriores a esta fase no tienen estos datos.
+    precio_base = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    descuento_promocion = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    promocion = models.ForeignKey(
+        'products.DescuentoPrecio', on_delete=models.SET_NULL,
+        null=True, blank=True, related_name='cart_order_items',
+    )
 
     class Meta:
         verbose_name = 'Ítem de Pedido'
