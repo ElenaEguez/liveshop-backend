@@ -1,9 +1,19 @@
-from django.conf import settings
 from django.utils import timezone
 from rest_framework import serializers
 
 from .models import Category, DescuentoPrecio, Product
-from .pricing import mensaje_promocion_en_cero, productos_alcanzados
+from .pricing import (
+    canal_web_habilitado,
+    mensaje_promocion_en_cero,
+    productos_alcanzados,
+)
+
+MENSAJE_WEB_APAGADA_TIENDA = (
+    'Active «Mostrar promociones en mi tienda web» en Configuración.'
+)
+MENSAJE_WEB_APAGADA_SERVIDOR = (
+    'Las promociones en la tienda web están desactivadas temporalmente.'
+)
 
 
 class DescuentoPrecioSerializer(serializers.ModelSerializer):
@@ -45,11 +55,14 @@ class DescuentoPrecioSerializer(serializers.ModelSerializer):
         return [{'id': c.id, 'nombre': c.name} for c in obj.categorias.all()]
 
     def validate(self, attrs):
-        if not settings.PROMOCIONES_WEB_HABILITADAS:
+        tienda = self.context.get('vendor')
+        if tienda is not None and not canal_web_habilitado(tienda):
             if attrs.get('aplica_web'):
-                raise serializers.ValidationError(
-                    {'aplica_web': 'El canal Tienda web todavía no está disponible.'}
-                )
+                raise serializers.ValidationError({'aplica_web': (
+                    MENSAJE_WEB_APAGADA_TIENDA
+                    if not tienda.promociones_web_habilitadas
+                    else MENSAJE_WEB_APAGADA_SERVIDOR
+                )})
             # El modelo tiene aplica_web=True por defecto: al crear, fijarlo en False.
             if self.instance is None:
                 attrs['aplica_web'] = False

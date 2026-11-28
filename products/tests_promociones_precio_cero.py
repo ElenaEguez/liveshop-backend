@@ -16,7 +16,8 @@ class PromocionSobrePrecioCeroTests(_PrecioCeroBase):
     def setUp(self):
         super().setUp()
         self.vendor.slug = 'tienda-precio-cero'
-        self.vendor.save(update_fields=['slug'])
+        self.vendor.promociones_web_habilitadas = True
+        self.vendor.save(update_fields=['slug', 'promociones_web_habilitadas'])
         self.product = self._producto_sin_precio()
 
     def _crear(self, tipo, valor):

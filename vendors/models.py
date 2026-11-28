@@ -77,6 +77,11 @@ class Vendor(models.Model):
         verbose_name="Descuento por transferencia (%)",
         help_text="Porcentaje de descuento aplicado al precio web por pago con transferencia. 0 = sin segundo precio.",
     )
+    promociones_web_habilitadas = models.BooleanField(
+        default=False,
+        verbose_name="Mostrar promociones en mi tienda web",
+        help_text="Actívelo solo cuando su tienda web muestre el precio con descuento.",
+    )
     precio_editable = models.BooleanField(
         default=True,
         verbose_name="Precio editable desde panel",

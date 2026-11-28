@@ -39,6 +39,11 @@ def _categoria_ids_con_subcategorias(categoria_ids) -> set:
     return ids
 
 
+def canal_web_habilitado(vendor) -> bool:
+    """El servidor lo permite Y la tienda lo activó."""
+    return bool(settings.PROMOCIONES_WEB_HABILITADAS and vendor.promociones_web_habilitadas)
+
+
 def promociones_vigentes(vendor, canal: str, ahora=None):
     """Promociones activas, dentro de fecha, y habilitadas para `canal` ('web'|'pos'|'live')."""
     # La vigencia va por día calendario de Bolivia (settings.TIME_ZONE), no UTC.
@@ -48,7 +53,7 @@ def promociones_vigentes(vendor, canal: str, ahora=None):
     campo_canal = {'web': 'aplica_web', 'pos': 'aplica_pos', 'live': 'aplica_live'}.get(canal)
     if campo_canal is None:
         return DescuentoPrecio.objects.none()
-    if canal == 'web' and not settings.PROMOCIONES_WEB_HABILITADAS:
+    if canal == 'web' and not canal_web_habilitado(vendor):
         return DescuentoPrecio.objects.none()
 
     qs = DescuentoPrecio.objects.filter(

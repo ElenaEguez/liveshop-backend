@@ -9,14 +9,16 @@ from products.tests_precio_cero import _PrecioCeroBase
 from website_builder.models import CartOrder
 
 URL = '/api/v1/promociones/'
-MENSAJE = 'El canal Tienda web todavía no está disponible.'
+MENSAJE = 'Las promociones en la tienda web están desactivadas temporalmente.'
 
 
 class _CanalWebBase(_PrecioCeroBase):
     def setUp(self):
         super().setUp()
         self.vendor.slug = 'tienda-canal-web'
-        self.vendor.save(update_fields=['slug'])
+        # Tienda encendida: estos tests prueban el interruptor del servidor.
+        self.vendor.promociones_web_habilitadas = True
+        self.vendor.save(update_fields=['slug', 'promociones_web_habilitadas'])
         self.product = self._producto_sin_precio()
         self.product.price = Decimal('100.00')
         self.product.stock = 10
@@ -66,7 +68,7 @@ class CanalWebDeshabilitadoTests(_CanalWebBase):
     def test_config_informa_deshabilitado(self):
         response = self.client.get(f'{URL}config/')
 
-        self.assertEqual(response.data, {'canal_web_habilitado': False})
+        self.assertIs(response.data['canal_web_habilitado'], False)
 
     def test_crear_con_web_se_rechaza(self):
         response = self.client.post(URL, self._payload(), format='json')
@@ -130,7 +132,7 @@ class CanalWebHabilitadoTests(_CanalWebBase):
     def test_config_informa_habilitado(self):
         response = self.client.get(f'{URL}config/')
 
-        self.assertEqual(response.data, {'canal_web_habilitado': True})
+        self.assertIs(response.data['canal_web_habilitado'], True)
 
     def test_crear_con_web(self):
         response = self.client.post(URL, self._payload(), format='json')

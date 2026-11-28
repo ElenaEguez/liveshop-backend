@@ -1,7 +1,7 @@
 from decimal import Decimal
 
 from django.conf import settings
-from rest_framework import viewsets
+from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
@@ -9,7 +9,7 @@ from rest_framework.response import Response
 from vendors.permissions import VendorScopedMixin, get_role_for_user
 
 from .models import Category, DescuentoPrecio, Product
-from .pricing import _precio_base, mensaje_promocion_en_cero
+from .pricing import _precio_base, canal_web_habilitado, mensaje_promocion_en_cero
 from .promociones_serializers import DescuentoPrecioSerializer
 
 
@@ -27,14 +27,16 @@ class DescuentoPrecioViewSet(VendorScopedMixin, viewsets.ModelViewSet):
         if request.method not in ('GET', 'HEAD', 'OPTIONS'):
             self._check_perm_products()
 
-    def _check_perm_products(self):
+    def _puede_cambiar(self) -> bool:
         user = self.request.user
         if hasattr(user, 'vendor_profile'):
-            return
+            return True
         role = get_role_for_user(user)
-        if role is not None and getattr(role, 'perm_products', False):
-            return
-        raise PermissionDenied('Tu rol no permite administrar promociones.')
+        return bool(role is not None and getattr(role, 'perm_products', False))
+
+    def _check_perm_products(self):
+        if not self._puede_cambiar():
+            raise PermissionDenied('Su rol no permite administrar promociones.')
 
     def get_queryset(self):
         return (
@@ -51,10 +53,28 @@ class DescuentoPrecioViewSet(VendorScopedMixin, viewsets.ModelViewSet):
     def perform_create(self, serializer):
         serializer.save(vendor=self.vendor)
 
-    @action(detail=False, methods=['get'], url_path='config')
+    @action(detail=False, methods=['get', 'patch'], url_path='config')
     def config(self, request):
-        """Canales que el formulario puede habilitar."""
-        return Response({'canal_web_habilitado': settings.PROMOCIONES_WEB_HABILITADAS})
+        """
+        GET: estado del canal web. PATCH {tienda_habilitada}: interruptor de la
+        tienda. Escribir exige ser el dueño o tener perm_products (initial()).
+        """
+        if request.method == 'PATCH':
+            campo = serializers.BooleanField()
+            try:
+                valor = campo.run_validation(
+                    request.data.get('tienda_habilitada', serializers.empty)
+                )
+            except serializers.ValidationError as exc:
+                return Response({'tienda_habilitada': exc.detail}, status=400)
+            self.vendor.promociones_web_habilitadas = valor
+            self.vendor.save(update_fields=['promociones_web_habilitadas'])
+        return Response({
+            'canal_web_habilitado': canal_web_habilitado(self.vendor),
+            'tienda_habilitada': self.vendor.promociones_web_habilitadas,
+            'servidor_habilitado': settings.PROMOCIONES_WEB_HABILITADAS,
+            'puede_cambiar': self._puede_cambiar(),
+        })
 
     @action(detail=False, methods=['post'], url_path='vista-previa')
     def vista_previa(self, request):

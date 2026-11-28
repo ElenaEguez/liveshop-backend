@@ -20,7 +20,9 @@ User = get_user_model()
 def _make_vendor():
     uid = uuid.uuid4().hex[:8]
     user = User.objects.create_user(email=f'pr_{uid}@test.com', password='testpass123')
-    return Vendor.objects.create(user=user, nombre_tienda=f'Tienda {uid}')
+    return Vendor.objects.create(
+        user=user, nombre_tienda=f'Tienda {uid}', promociones_web_habilitadas=True,
+    )
 
 
 def _make_product(vendor, price='100.00', category=None):
