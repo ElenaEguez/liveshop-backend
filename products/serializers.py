@@ -146,7 +146,12 @@ class ProductSerializer(serializers.ModelSerializer):
     def _validate_active_requires_price(self, attrs):
         """Activo en algún canal exige price > 0. No bloquea editar descripción de
         productos ya activos a Bs 0 (datos históricos) si no se reactivan ni se
-        baja el precio."""
+        baja el precio.
+
+        No aplica a vendors con precio_editable=False: su formulario no tiene
+        campo precio; este se asigna al recibir compras."""
+        if not self._precio_editable():
+            return
         channel_flags = (
             'is_active', 'is_active_live', 'is_active_pos', 'is_active_web',
         )
@@ -171,7 +176,8 @@ class ProductSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({
                 'price': (
                     'No se puede activar un producto con precio Bs 0,00. '
-                    'Cargue el precio o deje el producto inactivo.'
+                    'Cargue el precio o desactive el producto y sus canales de venta '
+                    '(LiveShop, POS y Web).'
                 ),
             })
 
