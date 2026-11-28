@@ -150,7 +150,7 @@ class PublicCategorySerializer(serializers.ModelSerializer):
 
     def get_product_count(self, obj):
         vendor_slug = self.context.get('vendor_slug')
-        qs = obj.products.filter(is_active=True)
+        qs = obj.products.filter(is_active=True, price__gt=0)
         if vendor_slug:
             qs = qs.filter(vendor__slug=vendor_slug)
         return qs.count()

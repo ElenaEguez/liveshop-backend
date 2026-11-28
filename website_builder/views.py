@@ -38,6 +38,25 @@ from .serializers import (
 )
 
 
+# La tienda pública no muestra ni vende productos con precio efectivo <= 0.
+# Las variantes no tienen precio propio: usan Product.price.
+MENSAJE_NO_DISPONIBLE_WEB = 'Este producto no está disponible para la venta en línea'
+
+
+def _mensaje_producto_no_disponible_web(nombre):
+    return (
+        f'«{nombre}» no está disponible para la venta en línea. '
+        'Quítelo del carrito para continuar.'
+    )
+
+
+def _respuesta_no_disponible_web():
+    return Response(
+        {'errors': [MENSAJE_NO_DISPONIBLE_WEB]},
+        status=status.HTTP_400_BAD_REQUEST,
+    )
+
+
 def _emit_vendor_update(vendor_id, event_type, data):
     """Send a real-time event to the vendor's WebSocket group."""
     try:
@@ -94,7 +113,7 @@ class PublicCatalogView(ListAPIView):
         vendor = get_object_or_404(Vendor, slug=self.kwargs['vendor_slug'])
         qs = (
             Product.objects
-            .filter(vendor=vendor, is_active=True, is_active_web=True)
+            .filter(vendor=vendor, is_active=True, is_active_web=True, price__gt=0)
             .select_related('category', 'vendor')
             .prefetch_related(
                 'images',
@@ -167,6 +186,7 @@ class PublicProductDetailView(RetrieveAPIView):
             vendor=vendor,
             is_active=True,
             is_active_web=True,
+            price__gt=0,
         )
 
 
@@ -180,7 +200,12 @@ class PublicCategoriesView(ListAPIView):
         vendor = get_object_or_404(Vendor, slug=self.kwargs['vendor_slug'])
         return (
             Category.objects
-            .filter(products__vendor=vendor, products__is_active=True, products__is_active_web=True)
+            .filter(
+                products__vendor=vendor,
+                products__is_active=True,
+                products__is_active_web=True,
+                products__price__gt=0,
+            )
             .distinct()
         )
 
@@ -209,6 +234,7 @@ class PublicCheckoutView(APIView):
             # ── Validate stock and resolve each item ──────────────────────
             errors = []
             resolved = []
+            sin_precio_avisados = set()
 
             for i, item_data in enumerate(data['items']):
                 try:
@@ -219,6 +245,13 @@ class PublicCheckoutView(APIView):
                     )
                 except Product.DoesNotExist:
                     errors.append(f"Ítem {i + 1}: producto {item_data['product_id']} no encontrado.")
+                    continue
+
+                # Se acumula (uno por producto): con cualquier error no se crea nada.
+                if product.price <= 0:
+                    if product.id not in sin_precio_avisados:
+                        sin_precio_avisados.add(product.id)
+                        errors.append(_mensaje_producto_no_disponible_web(product.name))
                     continue
 
                 variant = None
@@ -293,8 +326,24 @@ class PublicCheckoutView(APIView):
                 item['descuento_promocion'] = linea['descuento']
                 item['promocion'] = linea['promocion']
 
+            # Ninguna línea puede quedar en Bs 0, tampoco después de la promoción.
+            lineas_en_cero = {
+                item['product'].id: item['product'].name
+                for item in resolved if item['unit_price'] <= 0
+            }
+            if lineas_en_cero:
+                return Response(
+                    {'errors': [
+                        _mensaje_producto_no_disponible_web(nombre)
+                        for nombre in lineas_en_cero.values()
+                    ]},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
             descuento_cupon = pricing_result['descuento_cupon'] if pricing_result['usa_cupon'] else Decimal('0')
             total = pricing_result['total']
+            if total <= 0:
+                return _respuesta_no_disponible_web()
 
             # ── Create CartOrder ──────────────────────────────────────────
             order = CartOrder.objects.create(

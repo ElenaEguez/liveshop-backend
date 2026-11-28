@@ -1,6 +1,6 @@
 """Promociones sobre un producto activo con precio 0 (caso Gaia antes de recibir
-la compra): precio final 0, sin errores en el catálogo público ni en los
-endpoints que usa la pantalla de Promociones.
+la compra): los endpoints de la pantalla de Promociones responden sin errores y
+la tienda pública no lo muestra (un producto de precio 0 no se vende en la web).
 """
 from django.test import override_settings
 
@@ -32,7 +32,7 @@ class PromocionSobrePrecioCeroTests(_PrecioCeroBase):
             'activa': True,
         }, format='json')
 
-    def test_precio_final_cero_en_pantalla_y_catalogo(self):
+    def test_pantalla_muestra_cero_y_la_tienda_lo_oculta(self):
         for tipo, valor in (('porcentaje', '10'), ('monto', '5')):
             with self.subTest(tipo=tipo):
                 alta = self._crear(tipo, valor)
@@ -54,8 +54,6 @@ class PromocionSobrePrecioCeroTests(_PrecioCeroBase):
                 base = f'/api/public/{self.vendor.slug}/products/'
                 catalogo = self.client.get(base)
                 self.assertEqual(catalogo.status_code, 200, catalogo.data)
+                self.assertEqual(catalogo.data['results'], [])
                 detalle = self.client.get(f'{base}{self.product.id}/')
-                self.assertEqual(detalle.status_code, 200, detalle.data)
-                for item in (catalogo.data['results'][0], detalle.data):
-                    self.assertEqual(item['precio_final'], '0.00')
-                    self.assertEqual(item['promocion_porcentaje'], 0)
+                self.assertEqual(detalle.status_code, 404)
