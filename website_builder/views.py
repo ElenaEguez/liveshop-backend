@@ -41,6 +41,13 @@ from .serializers import (
 MENSAJE_NO_DISPONIBLE_WEB = 'Este producto no está disponible para la venta en línea'
 
 
+def _mensaje_producto_no_disponible_web(nombre):
+    return (
+        f'«{nombre}» no está disponible para la venta en línea. '
+        'Quítelo del carrito para continuar.'
+    )
+
+
 def _respuesta_no_disponible_web():
     return Response(
         {'errors': [MENSAJE_NO_DISPONIBLE_WEB]},
@@ -209,6 +216,7 @@ class PublicCheckoutView(APIView):
             # ── Validate stock and resolve each item ──────────────────────
             errors = []
             resolved = []
+            sin_precio_avisados = set()
 
             for i, item_data in enumerate(data['items']):
                 try:
@@ -221,9 +229,12 @@ class PublicCheckoutView(APIView):
                     errors.append(f"Ítem {i + 1}: producto {item_data['product_id']} no encontrado.")
                     continue
 
-                # Todavía no se creó nada: se rechaza el pedido completo.
+                # Se acumula (uno por producto): con cualquier error no se crea nada.
                 if product.price <= 0:
-                    return _respuesta_no_disponible_web()
+                    if product.id not in sin_precio_avisados:
+                        sin_precio_avisados.add(product.id)
+                        errors.append(_mensaje_producto_no_disponible_web(product.name))
+                    continue
 
                 variant = None
                 variant_id = item_data.get('variant_id')

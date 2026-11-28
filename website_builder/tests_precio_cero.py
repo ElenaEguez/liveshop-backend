@@ -9,7 +9,15 @@ from products.models import Category, Inventory, Product, ProductVariant
 from vendors.models import Almacen, Sucursal, Vendor
 from website_builder.models import CartOrder, CartOrderItem
 
-MENSAJE = 'Este producto no está disponible para la venta en línea'
+MENSAJE_TOTAL = 'Este producto no está disponible para la venta en línea'
+
+
+def mensaje(nombre):
+    return (
+        f'«{nombre}» no está disponible para la venta en línea. '
+        'Quítelo del carrito para continuar.'
+    )
+
 BASE = '/api/public/tienda-test'
 
 
@@ -61,9 +69,11 @@ class TiendaPublicaPrecioCeroTests(APITestCase):
     def _stock(self, product):
         return Inventory.objects.get(product=product).quantity
 
-    def assertRechazadoSinCrearNada(self, response):
+    def assertRechazadoSinCrearNada(self, response, errores=None):
         self.assertEqual(response.status_code, 400, response.data)
-        self.assertEqual(response.data, {'errors': [MENSAJE]})
+        if errores is None:
+            errores = [mensaje('Sin precio')]
+        self.assertEqual(response.data, {'errors': errores})
         self.assertFalse(CartOrder.objects.exists())
         self.assertFalse(CartOrderItem.objects.exists())
         self.assertEqual(self._stock(self.con_precio), 10)
@@ -132,6 +142,19 @@ class TiendaPublicaPrecioCeroTests(APITestCase):
 
         self.assertRechazadoSinCrearNada(response)
 
+    def test_checkout_un_mensaje_por_producto_sin_precio(self):
+        otro = self._producto('Bikini coral', '0', self.category_cero)
+
+        response = self._checkout(
+            (self.sin_precio, 1), (self.con_precio, 1), (otro, 1),
+            (self.sin_precio, 2),
+        )
+
+        self.assertRechazadoSinCrearNada(
+            response, [mensaje('Sin precio'), mensaje('Bikini coral')],
+        )
+        self.assertEqual(self._stock(otro), 10)
+
     def test_checkout_total_cero_por_cupon(self):
         cupon = Cupon.objects.create(
             vendor=self.vendor, codigo='GRATIS', tipo='porcentaje',
@@ -140,7 +163,7 @@ class TiendaPublicaPrecioCeroTests(APITestCase):
 
         response = self._checkout((self.con_precio, 1), cupon_codigo='GRATIS')
 
-        self.assertRechazadoSinCrearNada(response)
+        self.assertRechazadoSinCrearNada(response, [MENSAJE_TOTAL])
         cupon.refresh_from_db()
         self.assertEqual(cupon.usos_actuales, 0)
 
