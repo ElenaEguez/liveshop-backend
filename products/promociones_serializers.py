@@ -100,7 +100,7 @@ class DescuentoPrecioSerializer(serializers.ModelSerializer):
 
 
 def _estado_promocion(obj) -> str:
-    hoy = timezone.now().date()
+    hoy = timezone.localdate()
     if not obj.activa:
         return 'inactiva'
     if obj.fecha_inicio and obj.fecha_inicio > hoy:

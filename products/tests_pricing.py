@@ -153,7 +153,7 @@ class PrecioVigenteVigenciaYCanalTestCase(TestCase):
         self.assertEqual(r['precio_final'], Decimal('100.00'))
 
     def test_promocion_fuera_de_fechas_no_aplica(self):
-        hoy = timezone.now().date()
+        hoy = timezone.localdate()
         promo = DescuentoPrecio.objects.create(
             vendor=self.vendor, nombre='Futura', tipo='porcentaje', valor=Decimal('10'),
             aplica_web=True, fecha_inicio=hoy.replace(year=hoy.year + 1),
@@ -163,7 +163,7 @@ class PrecioVigenteVigenciaYCanalTestCase(TestCase):
         self.assertEqual(r['precio_final'], Decimal('100.00'))
 
     def test_promocion_dentro_de_fechas_aplica(self):
-        hoy = timezone.now().date()
+        hoy = timezone.localdate()
         promo = DescuentoPrecio.objects.create(
             vendor=self.vendor, nombre='Vigente', tipo='porcentaje', valor=Decimal('10'),
             aplica_web=True,

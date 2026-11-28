@@ -71,7 +71,7 @@ class CatalogoPublicoPromocionTestCase(APITestCase):
 
     def test_promocion_fuera_de_fecha_no_se_muestra(self):
         from django.utils import timezone
-        hoy = timezone.now().date()
+        hoy = timezone.localdate()
         promo = DescuentoPrecio.objects.create(
             vendor=self.vendor, nombre='Futura', tipo='porcentaje', valor=Decimal('10'),
             aplica_web=True, fecha_inicio=hoy.replace(year=hoy.year + 1),

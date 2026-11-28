@@ -44,8 +44,9 @@ def _categoria_ids_con_subcategorias(categoria_ids) -> set:
 
 def promociones_vigentes(vendor, canal: str, ahora=None):
     """Promociones activas, dentro de fecha, y habilitadas para `canal` ('web'|'pos'|'live')."""
-    ahora = ahora or timezone.now()
-    hoy = ahora.date() if hasattr(ahora, 'date') else ahora
+    # La vigencia va por día calendario de Bolivia (settings.TIME_ZONE), no UTC.
+    # `ahora` es un datetime con zona horaria.
+    hoy = timezone.localdate(ahora)
 
     campo_canal = {'web': 'aplica_web', 'pos': 'aplica_pos', 'live': 'aplica_live'}.get(canal)
     if campo_canal is None:
