@@ -9,6 +9,7 @@ from django.utils.text import slugify
 from config.request_utils import secure_absolute_uri
 from .barcode_utils import is_valid_ean13, normalize_barcode_value
 from .models import Category, Product, ProductImage, Inventory, ProductVariant
+from .price_service import sincronizar_lotes
 from vendors.models import KardexMovimiento
 from vendors.permissions import get_vendor_for_user
 
@@ -266,7 +267,12 @@ class ProductSerializer(serializers.ModelSerializer):
                 instance.barcode,
                 exclude_pk=instance.pk,
             )
-        return super().update(instance, validated_data)
+        precio_anterior = instance.price
+        producto = super().update(instance, validated_data)
+        # Solo si cambió: una edición de otros datos no pisa los lotes.
+        if producto.price != precio_anterior:
+            sincronizar_lotes(producto)
+        return producto
 
     def validate_sell_by(self, value):
         """Multipart/form-data envía sell_by como JSON string."""
@@ -295,6 +301,8 @@ class InventorySerializer(serializers.ModelSerializer):
     class Meta:
         model = Inventory
         fields = '__all__'
+        # El precio de venta se fija en el producto (ver price_service).
+        read_only_fields = ['precio_venta']
 
 
 class InventoryAggregatedSerializer(serializers.Serializer):

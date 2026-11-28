@@ -85,15 +85,6 @@ def lotes_candidatos(vendor, product_id: int, canal: str) -> list[Inventory]:
     return list(_lotes_qs(vendor, product_id, canal))
 
 
-def precio_sugerido_lote(vendor, product_id: int, canal: str = 'web') -> Decimal | None:
-    """
-    Precio de venta del lote preferente según PEPS/UEPS del vendor (equivalente a
-    get_precio_venta_lote, pero respetando el método en vez de forzar siempre PEPS).
-    """
-    lotes = lotes_candidatos(vendor, product_id, canal)
-    return lotes[0].precio_venta if lotes else None
-
-
 @transaction.atomic
 def consumir_stock_venta(
     *,

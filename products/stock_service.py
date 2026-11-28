@@ -347,18 +347,15 @@ def get_primary_inventory(product_id: int, almacen_id=None):
 
 def get_precio_venta_lote(product_id: int, almacen_id=None) -> Decimal | None:
     """
-    Retorna precio_venta del inventory más antiguo con stock > 0 (PEPS).
-    Fallback: None (el caller usa Product.price).
+    Precio de venta del producto (único para todos los lotes y almacenes; ver
+    price_service). Conserva el nombre y la firma porque lo importan el POS y
+    payments. None si el producto no existe.
     """
-    qs = Inventory.objects.filter(
-        product_id=product_id,
-        is_active=True,
-        quantity__gt=0,
+    return (
+        Product.objects.filter(pk=product_id)
+        .values_list('price', flat=True)
+        .first()
     )
-    if almacen_id:
-        qs = qs.filter(almacen_id=almacen_id)
-    inv = qs.order_by('created_at', 'id').first()
-    return inv.precio_venta if inv else None
 
 
 def check_available_for_sale(product_id: int, quantity: int, variant_id=None) -> None:

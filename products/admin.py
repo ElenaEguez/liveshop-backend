@@ -2,6 +2,7 @@ from django import forms
 from django.contrib import admin
 from .internal_code import DuplicateInternalCode, resolve_internal_code
 from .models import Category, Product, ProductImage, Inventory, ProductVariant
+from .price_service import sincronizar_lotes
 
 
 class ProductAdminForm(forms.ModelForm):
@@ -53,6 +54,11 @@ class ProductAdmin(admin.ModelAdmin):
     list_filter = ['is_active', 'category', 'vendor']
     search_fields = ['name', 'sku', 'barcode', 'internal_code']
 
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if change and 'price' in form.changed_data:
+            sincronizar_lotes(obj)
+
 
 @admin.register(ProductVariant)
 class ProductVariantAdmin(admin.ModelAdmin):
@@ -69,4 +75,5 @@ class InventoryAdmin(admin.ModelAdmin):
     list_display = ['product', 'almacen', 'quantity', 'reserved_quantity', 'precio_venta', 'purchase_cost', 'available_quantity', 'is_low_stock', 'is_active', 'updated_at']
     list_filter = ['is_active', 'almacen__sucursal__vendor']
     search_fields = ['product__name']
-    readonly_fields = ['available_quantity', 'is_low_stock']
+    # precio_venta es copia del precio del producto (ver price_service).
+    readonly_fields = ['available_quantity', 'is_low_stock', 'precio_venta']

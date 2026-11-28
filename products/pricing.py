@@ -13,6 +13,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from .models import Category, DescuentoPrecio, Product, ProductVariant
+from .price_service import precio_venta
 
 TWO_PLACES = Decimal('0.01')
 
@@ -24,12 +25,8 @@ def _money(value) -> Decimal:
 
 
 def _precio_base(producto: Product, variante: ProductVariant | None) -> Decimal:
-    """Precio base: el de la variante si tiene uno propio, si no el del producto."""
-    if variante is not None:
-        precio_variante = getattr(variante, 'price', None)
-        if precio_variante is not None:
-            return _money(precio_variante)
-    return _money(producto.price)
+    """Precio base: el único precio de venta (ver price_service)."""
+    return _money(precio_venta(producto, variante))
 
 
 def _categoria_ids_con_subcategorias(categoria_ids) -> set:
