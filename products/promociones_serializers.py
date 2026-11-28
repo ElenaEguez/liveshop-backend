@@ -3,6 +3,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from .models import Category, DescuentoPrecio, Product
+from .pricing import mensaje_promocion_en_cero, productos_alcanzados
 
 
 class DescuentoPrecioSerializer(serializers.ModelSerializer):
@@ -57,8 +58,6 @@ class DescuentoPrecioSerializer(serializers.ModelSerializer):
         valor = attrs.get('valor', getattr(self.instance, 'valor', None))
         if valor is None or valor <= 0:
             raise serializers.ValidationError({'valor': 'Debe ser mayor a 0.'})
-        if tipo == 'porcentaje' and valor > 100:
-            raise serializers.ValidationError({'valor': 'El porcentaje no puede ser mayor a 100.'})
 
         fecha_inicio = attrs.get('fecha_inicio', getattr(self.instance, 'fecha_inicio', None))
         fecha_fin = attrs.get('fecha_fin', getattr(self.instance, 'fecha_fin', None))
@@ -83,6 +82,19 @@ class DescuentoPrecioSerializer(serializers.ModelSerializer):
         aplica_live = attrs.get('aplica_live', getattr(self.instance, 'aplica_live', False))
         if not (aplica_web or aplica_pos or aplica_live):
             raise serializers.ValidationError('Debe habilitar al menos un canal.')
+
+        # Desactivar siempre se permite (también promociones antiguas inválidas).
+        activa = attrs.get('activa', getattr(self.instance, 'activa', True))
+        vendor = self.context.get('vendor')
+        if vendor is not None and (self.instance is None or activa):
+            alcanzados = productos_alcanzados(
+                vendor,
+                [p.id for p in productos or []],
+                [c.id for c in categorias or []],
+            )
+            mensaje = mensaje_promocion_en_cero(tipo, valor, alcanzados)
+            if mensaje:
+                raise serializers.ValidationError({'valor': mensaje})
 
         return attrs
 

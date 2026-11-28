@@ -71,6 +71,49 @@ def _descuento_de_promocion(promo: DescuentoPrecio, precio_base: Decimal) -> Dec
     return _money(min(descuento, precio_base))
 
 
+def _deja_en_cero(precio_base: Decimal, descuento: Decimal) -> bool:
+    """True si el descuento llevaría a Bs 0 un producto que sí tiene precio."""
+    return precio_base > 0 and descuento >= precio_base
+
+
+def productos_que_quedarian_en_cero(tipo: str, valor: Decimal, productos) -> list:
+    """[(nombre, precio)] de los productos con precio que esa promoción dejaría en Bs 0."""
+    promo = DescuentoPrecio(tipo=tipo, valor=valor)
+    resultado = []
+    for producto in productos:
+        precio = _precio_base(producto, None)
+        if _deja_en_cero(precio, _descuento_de_promocion(promo, precio)):
+            resultado.append((producto.name, precio))
+    return resultado
+
+
+def mensaje_promocion_en_cero(tipo: str, valor: Decimal, productos) -> str | None:
+    """Mensaje para el formulario, o None si la promoción es válida."""
+    if tipo == 'porcentaje' and valor >= 100:
+        return (
+            'Un descuento del 100 % o más dejaría los productos en Bs 0. '
+            'Use un porcentaje menor que 100.'
+        )
+    afectados = productos_que_quedarian_en_cero(tipo, valor, productos)
+    if not afectados:
+        return None
+    nombres = ', '.join(f'{nombre} (Bs {precio})' for nombre, precio in afectados[:5])
+    if len(afectados) > 5:
+        nombres += f' y {len(afectados) - 5} más'
+    return (
+        f'El descuento dejaría en Bs 0 estos productos: {nombres}. '
+        'Use un descuento menor que su precio o quítelos de la promoción.'
+    )
+
+
+def productos_alcanzados(vendor, productos_ids, categoria_ids):
+    """Productos del vendor elegidos directamente o por categoría (con subcategorías)."""
+    return Product.objects.filter(vendor=vendor).filter(
+        Q(id__in=productos_ids)
+        | Q(category_id__in=_categoria_ids_con_subcategorias(categoria_ids))
+    ).order_by('name', 'id')
+
+
 def _mejor_promocion(promos, producto: Product, precio_base: Decimal):
     """N4: entre las promociones que aplican al producto, gana la de MAYOR descuento en Bs."""
     mejor = None
@@ -79,6 +122,9 @@ def _mejor_promocion(promos, producto: Product, precio_base: Decimal):
         if not _promocion_aplica_a_producto(promo, producto):
             continue
         descuento = _descuento_de_promocion(promo, precio_base)
+        # Una promoción nunca deja una línea en Bs 0: se ignora para este producto.
+        if _deja_en_cero(precio_base, descuento):
+            continue
         if descuento > mejor_descuento:
             mejor_descuento = descuento
             mejor = promo

@@ -59,15 +59,15 @@ class PrecioVigentePorcentajeMontoTestCase(TestCase):
         self.assertEqual(r['descuento'], Decimal('15.00'))
         self.assertEqual(r['precio_final'], Decimal('85.00'))
 
-    def test_monto_mayor_que_precio_nunca_negativo(self):
+    def test_monto_mayor_que_precio_se_ignora(self):
         promo = DescuentoPrecio.objects.create(
             vendor=self.vendor, nombre='Bs 500 off', tipo='monto', valor=Decimal('500'),
             aplica_web=True,
         )
         promo.productos.add(self.product)
         r = precio_vigente(self.product, 'web')
-        self.assertEqual(r['precio_final'], Decimal('0.00'))
-        self.assertGreaterEqual(r['precio_final'], Decimal('0.00'))
+        self.assertEqual(r['precio_final'], Decimal('100.00'))
+        self.assertIsNone(r['promocion'])
 
     def test_sin_promociones_precio_final_es_precio_base(self):
         r = precio_vigente(self.product, 'web')
