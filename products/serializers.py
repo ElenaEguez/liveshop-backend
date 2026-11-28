@@ -176,7 +176,8 @@ class ProductSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({
                 'price': (
                     'No se puede activar un producto con precio Bs 0,00. '
-                    'Cargue el precio o deje el producto inactivo.'
+                    'Cargue el precio o desactive el producto y sus canales de venta '
+                    '(LiveShop, POS y Web).'
                 ),
             })
 
