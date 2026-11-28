@@ -36,6 +36,18 @@ from .serializers import (
 )
 
 
+# La tienda pública no muestra ni vende productos con precio efectivo <= 0.
+# Las variantes no tienen precio propio: usan Product.price.
+MENSAJE_NO_DISPONIBLE_WEB = 'Este producto no está disponible para la venta en línea'
+
+
+def _respuesta_no_disponible_web():
+    return Response(
+        {'errors': [MENSAJE_NO_DISPONIBLE_WEB]},
+        status=status.HTTP_400_BAD_REQUEST,
+    )
+
+
 def _emit_vendor_update(vendor_id, event_type, data):
     """Send a real-time event to the vendor's WebSocket group."""
     try:
@@ -92,7 +104,7 @@ class PublicCatalogView(ListAPIView):
         vendor = get_object_or_404(Vendor, slug=self.kwargs['vendor_slug'])
         qs = (
             Product.objects
-            .filter(vendor=vendor, is_active=True, is_active_web=True)
+            .filter(vendor=vendor, is_active=True, is_active_web=True, price__gt=0)
             .select_related('category', 'vendor')
             .prefetch_related(
                 'images',
@@ -149,6 +161,7 @@ class PublicProductDetailView(RetrieveAPIView):
             vendor=vendor,
             is_active=True,
             is_active_web=True,
+            price__gt=0,
         )
 
 
@@ -162,7 +175,12 @@ class PublicCategoriesView(ListAPIView):
         vendor = get_object_or_404(Vendor, slug=self.kwargs['vendor_slug'])
         return (
             Category.objects
-            .filter(products__vendor=vendor, products__is_active=True, products__is_active_web=True)
+            .filter(
+                products__vendor=vendor,
+                products__is_active=True,
+                products__is_active_web=True,
+                products__price__gt=0,
+            )
             .distinct()
         )
 
@@ -202,6 +220,10 @@ class PublicCheckoutView(APIView):
                 except Product.DoesNotExist:
                     errors.append(f"Ítem {i + 1}: producto {item_data['product_id']} no encontrado.")
                     continue
+
+                # Todavía no se creó nada: se rechaza el pedido completo.
+                if product.price <= 0:
+                    return _respuesta_no_disponible_web()
 
                 variant = None
                 variant_id = item_data.get('variant_id')
@@ -268,6 +290,8 @@ class PublicCheckoutView(APIView):
                     descuento_cupon = min(cupon.valor, subtotal)
 
             total = max(subtotal - descuento_cupon, Decimal('0'))
+            if total <= 0:
+                return _respuesta_no_disponible_web()
 
             # ── Create CartOrder ──────────────────────────────────────────
             order = CartOrder.objects.create(
