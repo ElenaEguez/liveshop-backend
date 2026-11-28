@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.utils import timezone
 from rest_framework import serializers
 
@@ -43,6 +44,15 @@ class DescuentoPrecioSerializer(serializers.ModelSerializer):
         return [{'id': c.id, 'nombre': c.name} for c in obj.categorias.all()]
 
     def validate(self, attrs):
+        if not settings.PROMOCIONES_WEB_HABILITADAS:
+            if attrs.get('aplica_web'):
+                raise serializers.ValidationError(
+                    {'aplica_web': 'El canal Tienda web todavía no está disponible.'}
+                )
+            # El modelo tiene aplica_web=True por defecto: al crear, fijarlo en False.
+            if self.instance is None:
+                attrs['aplica_web'] = False
+
         tipo = attrs.get('tipo', getattr(self.instance, 'tipo', None))
         valor = attrs.get('valor', getattr(self.instance, 'valor', None))
         if valor is None or valor <= 0:

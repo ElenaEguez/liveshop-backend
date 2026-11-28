@@ -6,7 +6,7 @@ import uuid
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from payments.models import Cupon
@@ -31,6 +31,7 @@ def _make_product(vendor, price='100.00', category=None):
     )
 
 
+@override_settings(PROMOCIONES_WEB_HABILITADAS=True)
 class PrecioVigentePorcentajeMontoTestCase(TestCase):
     def setUp(self):
         self.vendor = _make_vendor()
@@ -87,6 +88,7 @@ class PrecioVigentePorcentajeMontoTestCase(TestCase):
         self.assertEqual(r['precio_final'], Decimal('66.99'))
 
 
+@override_settings(PROMOCIONES_WEB_HABILITADAS=True)
 class PrecioVigenteProductoVsCategoriaTestCase(TestCase):
     def setUp(self):
         self.vendor = _make_vendor()
@@ -135,6 +137,7 @@ class PrecioVigenteProductoVsCategoriaTestCase(TestCase):
         self.assertEqual(r['promocion'].id, promo_producto.id)
 
 
+@override_settings(PROMOCIONES_WEB_HABILITADAS=True)
 class PrecioVigenteVigenciaYCanalTestCase(TestCase):
     def setUp(self):
         self.vendor = _make_vendor()
@@ -194,6 +197,7 @@ class PrecioVigenteVigenciaYCanalTestCase(TestCase):
         self.assertIsNone(r['promocion'])
 
 
+@override_settings(PROMOCIONES_WEB_HABILITADAS=True)
 class PrecioVigenteVarianteTestCase(TestCase):
     def test_variante_con_precio_propio_usa_ese_precio(self):
         vendor = _make_vendor()
@@ -217,6 +221,7 @@ class PrecioVigenteVarianteTestCase(TestCase):
         self.assertEqual(r['precio_base'], Decimal('100.00'))
 
 
+@override_settings(PROMOCIONES_WEB_HABILITADAS=True)
 class PreciosVigentesBulkTestCase(TestCase):
     def test_bulk_coincide_con_individual_sin_n_mas_1(self):
         vendor = _make_vendor()
@@ -235,6 +240,7 @@ class PreciosVigentesBulkTestCase(TestCase):
         self.assertEqual(bulk[p2.id]['precio_final'], individual_p2['precio_final'])
 
 
+@override_settings(PROMOCIONES_WEB_HABILITADAS=True)
 class MejorDescuentoPedidoTestCase(TestCase):
     """N5: promoción y cupón no se combinan; gana el que deje menor total."""
 

@@ -36,6 +36,10 @@ DEBUG = env.bool('DEBUG', default=True)
 ALLOWED_HOSTS = env.list('ALLOWED_HOSTS', default=['localhost','127.0.0.1'])
 
 
+# Promociones de precio en la tienda web. Desactivado mientras gaia-website no
+# muestre el precio con descuento (el checkout cobraría menos de lo mostrado).
+PROMOCIONES_WEB_HABILITADAS = env.bool('PROMOCIONES_WEB_HABILITADAS', default=False)
+
 # Application definition
 
 INSTALLED_APPS = [

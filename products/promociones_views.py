@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from django.conf import settings
 from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
@@ -49,6 +50,11 @@ class DescuentoPrecioViewSet(VendorScopedMixin, viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save(vendor=self.vendor)
+
+    @action(detail=False, methods=['get'], url_path='config')
+    def config(self, request):
+        """Canales que el formulario puede habilitar."""
+        return Response({'canal_web_habilitado': settings.PROMOCIONES_WEB_HABILITADAS})
 
     @action(detail=False, methods=['post'], url_path='vista-previa')
     def vista_previa(self, request):

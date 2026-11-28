@@ -2,11 +2,14 @@
 la compra): precio final 0, sin errores en el catálogo público ni en los
 endpoints que usa la pantalla de Promociones.
 """
+from django.test import override_settings
+
 from products.tests_precio_cero import _PrecioCeroBase
 
 URL = '/api/v1/promociones/'
 
 
+@override_settings(PROMOCIONES_WEB_HABILITADAS=True)
 class PromocionSobrePrecioCeroTests(_PrecioCeroBase):
     precio_editable = False
 

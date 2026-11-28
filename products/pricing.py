@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from decimal import ROUND_HALF_UP, Decimal
 
+from django.conf import settings
 from django.db.models import Q
 from django.utils import timezone
 
@@ -48,6 +49,8 @@ def promociones_vigentes(vendor, canal: str, ahora=None):
 
     campo_canal = {'web': 'aplica_web', 'pos': 'aplica_pos', 'live': 'aplica_live'}.get(canal)
     if campo_canal is None:
+        return DescuentoPrecio.objects.none()
+    if canal == 'web' and not settings.PROMOCIONES_WEB_HABILITADAS:
         return DescuentoPrecio.objects.none()
 
     qs = DescuentoPrecio.objects.filter(
