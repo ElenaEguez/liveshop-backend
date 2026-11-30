@@ -1,7 +1,9 @@
+from django.conf import settings
 from django.utils import timezone
 from rest_framework import serializers
 
 from .models import Category, DescuentoPrecio, Product
+from .pricing import mensaje_promocion_en_cero, productos_alcanzados
 
 
 class DescuentoPrecioSerializer(serializers.ModelSerializer):
@@ -43,12 +45,19 @@ class DescuentoPrecioSerializer(serializers.ModelSerializer):
         return [{'id': c.id, 'nombre': c.name} for c in obj.categorias.all()]
 
     def validate(self, attrs):
+        if not settings.PROMOCIONES_WEB_HABILITADAS:
+            if attrs.get('aplica_web'):
+                raise serializers.ValidationError(
+                    {'aplica_web': 'El canal Tienda web todavía no está disponible.'}
+                )
+            # El modelo tiene aplica_web=True por defecto: al crear, fijarlo en False.
+            if self.instance is None:
+                attrs['aplica_web'] = False
+
         tipo = attrs.get('tipo', getattr(self.instance, 'tipo', None))
         valor = attrs.get('valor', getattr(self.instance, 'valor', None))
         if valor is None or valor <= 0:
             raise serializers.ValidationError({'valor': 'Debe ser mayor a 0.'})
-        if tipo == 'porcentaje' and valor > 100:
-            raise serializers.ValidationError({'valor': 'El porcentaje no puede ser mayor a 100.'})
 
         fecha_inicio = attrs.get('fecha_inicio', getattr(self.instance, 'fecha_inicio', None))
         fecha_fin = attrs.get('fecha_fin', getattr(self.instance, 'fecha_fin', None))
@@ -74,11 +83,24 @@ class DescuentoPrecioSerializer(serializers.ModelSerializer):
         if not (aplica_web or aplica_pos or aplica_live):
             raise serializers.ValidationError('Debe habilitar al menos un canal.')
 
+        # Desactivar siempre se permite (también promociones antiguas inválidas).
+        activa = attrs.get('activa', getattr(self.instance, 'activa', True))
+        vendor = self.context.get('vendor')
+        if vendor is not None and (self.instance is None or activa):
+            alcanzados = productos_alcanzados(
+                vendor,
+                [p.id for p in productos or []],
+                [c.id for c in categorias or []],
+            )
+            mensaje = mensaje_promocion_en_cero(tipo, valor, alcanzados)
+            if mensaje:
+                raise serializers.ValidationError({'valor': mensaje})
+
         return attrs
 
 
 def _estado_promocion(obj) -> str:
-    hoy = timezone.now().date()
+    hoy = timezone.localdate()
     if not obj.activa:
         return 'inactiva'
     if obj.fecha_inicio and obj.fecha_inicio > hoy:

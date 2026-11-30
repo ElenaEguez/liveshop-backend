@@ -4,6 +4,7 @@ Tests de la API CRUD de promociones de precio (Fase 2B, objetivo 2B-B).
 import uuid
 from decimal import Decimal
 
+from django.test import override_settings
 from django.contrib.auth import get_user_model
 from django.urls import reverse
 from rest_framework import status
@@ -29,6 +30,7 @@ def _make_product(vendor, price='100.00'):
     )
 
 
+@override_settings(PROMOCIONES_WEB_HABILITADAS=True)
 class DescuentoPrecioApiTestCase(APITestCase):
     def setUp(self):
         self.vendor = _make_vendor()

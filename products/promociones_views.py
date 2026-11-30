@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from django.conf import settings
 from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
@@ -8,7 +9,7 @@ from rest_framework.response import Response
 from vendors.permissions import VendorScopedMixin, get_role_for_user
 
 from .models import Category, DescuentoPrecio, Product
-from .pricing import _precio_base
+from .pricing import _precio_base, mensaje_promocion_en_cero
 from .promociones_serializers import DescuentoPrecioSerializer
 
 
@@ -50,6 +51,11 @@ class DescuentoPrecioViewSet(VendorScopedMixin, viewsets.ModelViewSet):
     def perform_create(self, serializer):
         serializer.save(vendor=self.vendor)
 
+    @action(detail=False, methods=['get'], url_path='config')
+    def config(self, request):
+        """Canales que el formulario puede habilitar."""
+        return Response({'canal_web_habilitado': settings.PROMOCIONES_WEB_HABILITADAS})
+
     @action(detail=False, methods=['post'], url_path='vista-previa')
     def vista_previa(self, request):
         """
@@ -67,7 +73,7 @@ class DescuentoPrecioViewSet(VendorScopedMixin, viewsets.ModelViewSet):
             valor = Decimal(str(valor_raw))
         except Exception:
             return Response({'error': 'valor inválido.'}, status=400)
-        if valor <= 0 or (tipo == 'porcentaje' and valor > 100):
+        if valor <= 0:
             return Response({'error': 'valor fuera de rango.'}, status=400)
 
         productos_directos = Product.objects.filter(
@@ -83,6 +89,10 @@ class DescuentoPrecioViewSet(VendorScopedMixin, viewsets.ModelViewSet):
         productos_afectados = Product.objects.filter(vendor=self.vendor).filter(
             models_q_productos_o_categoria(productos_ids, categoria_ids_expandidos)
         ).distinct()
+
+        mensaje = mensaje_promocion_en_cero(tipo, valor, productos_afectados)
+        if mensaje:
+            return Response({'error': mensaje}, status=400)
 
         total = productos_afectados.count()
         ejemplos = []
