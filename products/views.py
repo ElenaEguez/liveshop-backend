@@ -138,6 +138,15 @@ class ProductViewSet(viewsets.ModelViewSet):
         context['request'] = self.request
         return context
 
+    def get_serializer(self, *args, **kwargs):
+        serializer = super().get_serializer(*args, **kwargs)
+        instance = args[0] if args else kwargs.get('instance')
+        if instance is not None:
+            from .inventory_stock import bulk_stock_real
+            productos = [instance] if isinstance(instance, Product) else list(instance)
+            serializer.context['stock_real_bulk'] = bulk_stock_real([p.id for p in productos])
+        return serializer
+
     def _parse_variants(self, request):
         variants_raw = request.data.get('variants', '[]')
         if isinstance(variants_raw, str):
@@ -637,6 +646,7 @@ class InventoryViewSet(viewsets.ModelViewSet):
         search = self.request.query_params.get('search', '').strip()
         talla = self.request.query_params.get('talla', '').strip()
         color = self.request.query_params.get('color', '').strip()
+        sin_costo = self.request.query_params.get('sin_costo') in ('1', 'true', 'yes')
 
         if almacen_id:
             qs = qs.filter(almacen_id=almacen_id)
@@ -666,6 +676,11 @@ class InventoryViewSet(viewsets.ModelViewSet):
                 Q(product__variant_objects__color__icontains=color, product__variant_objects__is_active=True) |
                 Q(product__variants__icontains=f'"color": "{color}"')
             ).distinct()
+        if sin_costo:
+            # Falla 10 (auditoría): lotes con stock pero sin costo de compra cargado.
+            qs = qs.filter(quantity__gt=0).filter(
+                Q(purchase_cost__isnull=True) | Q(purchase_cost=0)
+            )
 
         return qs
 

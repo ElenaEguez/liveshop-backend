@@ -437,6 +437,9 @@ def resumen(vendor, desde, hasta, canal: str = 'todos') -> dict:
     # Si falta costo en parte de las ventas, la utilidad bruta solo refleja el
     # % de ventas con costo cargado (pct_ventas_con_costo) — ver Fase 5 / falla 10.
     utilidad_bruta = ingreso_neto - costo if lineas_con_costo else None
+    productos_vendidos_sin_costo = len({
+        l['producto_id'] for l in verificadas if l['costo_total'] is None
+    })
 
     cantidad_documentos = len({(l['canal'], l['documento_id']) for l in verificadas})
     ticket_promedio = (
@@ -451,6 +454,7 @@ def resumen(vendor, desde, hasta, canal: str = 'todos') -> dict:
         'costo': costo,
         'utilidad_bruta': utilidad_bruta,
         'pct_ventas_con_costo': pct_ventas_con_costo,
+        'productos_vendidos_sin_costo': productos_vendidos_sin_costo,
         'envio': Decimal('0.00'),
         'cantidad_documentos': cantidad_documentos,
         'ticket_promedio': ticket_promedio,
