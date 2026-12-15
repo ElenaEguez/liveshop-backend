@@ -347,18 +347,15 @@ def get_primary_inventory(product_id: int, almacen_id=None):
 
 def get_precio_venta_lote(product_id: int, almacen_id=None) -> Decimal | None:
     """
-    Retorna precio_venta del inventory más antiguo con stock > 0 (PEPS).
-    Fallback: None (el caller usa Product.price).
+    Precio de venta del producto (único para todos los lotes y almacenes; ver
+    price_service). Conserva el nombre y la firma porque lo importan el POS y
+    payments. None si el producto no existe.
     """
-    qs = Inventory.objects.filter(
-        product_id=product_id,
-        is_active=True,
-        quantity__gt=0,
+    return (
+        Product.objects.filter(pk=product_id)
+        .values_list('price', flat=True)
+        .first()
     )
-    if almacen_id:
-        qs = qs.filter(almacen_id=almacen_id)
-    inv = qs.order_by('created_at', 'id').first()
-    return inv.precio_venta if inv else None
 
 
 def check_available_for_sale(product_id: int, quantity: int, variant_id=None) -> None:
@@ -509,19 +506,29 @@ def fulfill_reservation_sale(
     notas: str,
     almacen=None,
 ) -> None:
-    """Entrega Live: descuenta stock real, libera reserva y registra kardex."""
+    """
+    Entrega Live: descuenta stock real, libera reserva y registra kardex.
+
+    El descuento respeta el método de costeo del vendor (PEPS/UEPS) y solo
+    consume lotes de almacenes habilitados para Live/Web (ver products/costing.py).
+    La reserva se libera del lote "primario" (igual que antes: reserve_stock la
+    incrementó ahí); el stock físico se descuenta por costing, que puede repartir
+    la cantidad entre varios lotes con costo ponderado, igual que POS.
+    """
     qty = int(quantity)
     inv = get_primary_inventory(product.id, almacen.id if almacen else None)
     if not inv:
         raise StockError('Sin inventario para confirmar la venta.')
     release_reservation(product, qty, inv.almacen)
-    apply_stock_delta(
+
+    from .costing import consumir_stock_venta
+    consumir_stock_venta(
+        vendor=product.vendor,
         product=product,
-        almacen=inv.almacen,
-        delta=-qty,
+        quantity=qty,
+        canal='live',
         variant=variant,
         usuario=usuario,
-        motivo='venta_live',
         documento_ref=documento_ref,
         notas=notas,
     )

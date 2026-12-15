@@ -105,7 +105,7 @@ class AlmacenSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Almacen
-        fields = ('id', 'sucursal', 'nombre', 'activo', 'stock_por_variante')
+        fields = ('id', 'sucursal', 'nombre', 'activo', 'disponible_live_web', 'stock_por_variante')
         read_only_fields = ('id',)
 
     def get_stock_por_variante(self, obj):

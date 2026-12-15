@@ -15,6 +15,7 @@ from django.db import transaction
 from django.db.utils import IntegrityError
 
 from products.models import Product, ProductVariant, Inventory
+from products.price_service import fijar_precio_venta
 
 from compras.models import (
     Proveedor,
@@ -263,21 +264,9 @@ def _procesar_recepcion_inventario(orden):
             )
 
         if item.precio_venta_sugerido and item.precio_venta_sugerido > 0:
-            producto = item.producto
-            producto.price = item.precio_venta_sugerido
-            producto.save(update_fields=['price'])
+            fijar_precio_venta(item.producto, item.precio_venta_sugerido)
 
     orden._inventario_recepcion_aplicado = True
-
-
-def _es_ultima_compra_recibida(item):
-    """True si ninguna línea recibida posterior fija el precio del producto."""
-    return not OrdenCompraItem.objects.filter(
-        Q(orden_id__gt=item.orden_id) | Q(orden_id=item.orden_id, id__gt=item.id),
-        producto_id=item.producto_id,
-        orden__estado='recibida',
-        precio_venta_sugerido__gt=0,
-    ).exists()
 
 
 def _inventory_lote_item_compra(item, orden):
@@ -567,11 +556,9 @@ class OrdenCompraViewSet(viewsets.ModelViewSet):
     @action(methods=['patch'], detail=True, url_path='actualizar-precios')
     def actualizar_precios(self, request, pk=None):
         """
-        Edita precio_venta_sugerido de ítems en orden recibida y actualiza
-        Inventory.precio_venta del lote PEPS correspondiente.
-
-        También actualiza Product.price (el que usa la tienda web) si está en 0
-        o si el ítem es la última compra recibida del producto.
+        Edita precio_venta_sugerido de ítems en orden recibida y fija ese precio
+        de venta en el producto (único para POS, Live y web). El último cambio
+        explícito es el que vale, aunque la orden sea antigua.
         """
         orden = self.get_object()
 
@@ -639,28 +626,18 @@ class OrdenCompraViewSet(viewsets.ModelViewSet):
                     'subtotal',
                 ])
 
-                producto = item.producto
-                if producto.price <= 0 or _es_ultima_compra_recibida(item):
-                    producto.price = nuevo_precio
-                    producto.save(update_fields=['price'])
+                fijar_precio_venta(item.producto, nuevo_precio)
 
+                # El lote solo se consulta para informar el stock en la respuesta.
                 inv = _inventory_lote_item_compra(item, orden)
-                if inv:
-                    inv.precio_venta = nuevo_precio
-                    inv.save(update_fields=['precio_venta', 'updated_at'])
-                    actualizados.append({
-                        'item_id': item.id,
-                        'producto': item.producto.name,
-                        'precio_anterior': float(precio_anterior),
-                        'precio_nuevo': float(nuevo_precio),
-                        'inventory_id': inv.id,
-                        'stock_restante': inv.quantity,
-                    })
-                else:
-                    errores.append({
-                        'item_id': item.id,
-                        'error': 'No se encontró inventory activo para este producto',
-                    })
+                actualizados.append({
+                    'item_id': item.id,
+                    'producto': item.producto.name,
+                    'precio_anterior': float(precio_anterior),
+                    'precio_nuevo': float(nuevo_precio),
+                    'inventory_id': inv.id if inv else None,
+                    'stock_restante': inv.quantity if inv else 0,
+                })
 
         return Response({
             'actualizados': actualizados,

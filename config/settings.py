@@ -36,6 +36,10 @@ DEBUG = env.bool('DEBUG', default=True)
 ALLOWED_HOSTS = env.list('ALLOWED_HOSTS', default=['localhost','127.0.0.1'])
 
 
+# Interruptor de emergencia del servidor para las promociones web. Con True,
+# decide cada tienda (Vendor.promociones_web_habilitadas, apagado por defecto).
+PROMOCIONES_WEB_HABILITADAS = env.bool('PROMOCIONES_WEB_HABILITADAS', default=True)
+
 # Application definition
 
 INSTALLED_APPS = [
@@ -66,6 +70,7 @@ INSTALLED_APPS = [
     'notifications',
     'website_builder',
     'compras.apps.ComprasConfig',
+    'reporting',
 ]
 
 MIDDLEWARE = [

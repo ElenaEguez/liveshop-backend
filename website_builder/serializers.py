@@ -64,6 +64,10 @@ class PublicProductSerializer(serializers.ModelSerializer):
     stock_available = serializers.SerializerMethodField()
     stock_total = serializers.SerializerMethodField()
     discount_percent = serializers.SerializerMethodField()
+    precio_final = serializers.SerializerMethodField()
+    precio_tachado = serializers.SerializerMethodField()
+    promocion_porcentaje = serializers.SerializerMethodField()
+    promocion_id = serializers.SerializerMethodField()
 
     class Meta:
         model = Product
@@ -71,6 +75,7 @@ class PublicProductSerializer(serializers.ModelSerializer):
             'id', 'name', 'description', 'price', 'compare_at_price',
             'web_is_bestseller', 'web_is_new',
             'stock_available', 'stock_total', 'discount_percent',
+            'precio_final', 'precio_tachado', 'promocion_porcentaje', 'promocion_id',
             'images', 'variants', 'category', 'is_active',
         ]
 
@@ -89,6 +94,47 @@ class PublicProductSerializer(serializers.ModelSerializer):
             return None
         pct = ((compare - price) / compare) * 100
         return int(pct.quantize(Decimal('1')))
+
+    def _precio_vigente(self, obj):
+        """
+        Fase 2B (objetivo 2B-C): precio con promoción vigente, si hay. Usa
+        precios_vigentes_bulk precalculado por la vista (sin N+1); si no está
+        precalculado (p. ej. un uso distinto de este serializer), lo calcula
+        al vuelo para ese único producto.
+        """
+        bulk = self.context.get('precios_bulk')
+        if bulk is not None:
+            return bulk.get(obj.id)
+        from products.pricing import precio_vigente
+        return precio_vigente(obj, 'web')
+
+    def get_precio_final(self, obj):
+        vigente = self._precio_vigente(obj)
+        return str(vigente['precio_final']) if vigente else str(obj.price)
+
+    def get_precio_tachado(self, obj):
+        """
+        Con promoción vigente, el "antes" es el precio base (nunca se combina
+        con compare_at_price). Sin promoción, compare_at_price sigue como hoy.
+        """
+        vigente = self._precio_vigente(obj)
+        if vigente and vigente['promocion'] is not None:
+            return str(vigente['precio_base'])
+        compare = obj.compare_at_price
+        price = obj.price
+        if compare and price and compare > price:
+            return str(compare)
+        return None
+
+    def get_promocion_porcentaje(self, obj):
+        vigente = self._precio_vigente(obj)
+        if vigente and vigente['promocion'] is not None:
+            return int(vigente['porcentaje_efectivo'].to_integral_value())
+        return None
+
+    def get_promocion_id(self, obj):
+        vigente = self._precio_vigente(obj)
+        return vigente['promocion'].id if vigente and vigente['promocion'] else None
 
 
 class PublicCategorySerializer(serializers.ModelSerializer):

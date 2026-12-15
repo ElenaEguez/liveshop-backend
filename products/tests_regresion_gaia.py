@@ -125,23 +125,24 @@ class ActualizarPreciosTests(FlujoGaiaTests):
 
         self.assertEqual(self.producto.price, Decimal('180.00'))
 
-    def test_compra_antigua_no_pisa_el_precio_vigente(self):
+    def test_compra_antigua_tambien_fija_el_precio_vigente(self):
+        # Precio único: vale el último cambio explícito, aunque la orden sea antigua.
         antigua = self._item('100.00')
         self._item('150.00')
         self._precio_producto('150.00')
 
         self._corregir(antigua, '120.00')
 
-        self.assertEqual(self.producto.price, Decimal('150.00'))
+        self.assertEqual(self.producto.price, Decimal('120.00'))
 
-    def test_linea_repetida_manda_la_ultima_como_en_la_recepcion(self):
+    def test_linea_repetida_vale_el_ultimo_cambio_explicito(self):
         primera = self._item('100.00')
         self._item('150.00', orden=primera.orden)
         self._precio_producto('150.00')
 
         self._corregir(primera, '120.00')
 
-        self.assertEqual(self.producto.price, Decimal('150.00'))
+        self.assertEqual(self.producto.price, Decimal('120.00'))
 
     def test_lote_agotado_tambien_actualiza_el_producto(self):
         item = self._item('0')

@@ -1,5 +1,6 @@
 """La tienda pública no muestra ni vende productos con precio 0."""
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from rest_framework.test import APITestCase
@@ -169,6 +170,21 @@ class TiendaPublicaPrecioCeroTests(APITestCase):
             response, [mensaje('Sin precio'), mensaje('Bikini coral')],
         )
         self.assertEqual(self._stock(otro), 10)
+
+    def test_checkout_rechaza_linea_que_el_calculo_deje_en_cero(self):
+        """Segunda barrera: aunque el cálculo de promociones devolviera 0."""
+        linea = {
+            'precio_base': Decimal('100'), 'precio_final': Decimal('0'),
+            'descuento': Decimal('100'), 'promocion': None,
+        }
+        resultado = {
+            'usa_cupon': False, 'lineas': [linea], 'subtotal': Decimal('100'),
+            'descuento_cupon': Decimal('0'), 'total': Decimal('50'),
+        }
+        with patch('website_builder.views.mejor_descuento_pedido', return_value=resultado):
+            response = self._checkout((self.con_precio, 1))
+
+        self.assertRechazadoSinCrearNada(response, [mensaje('Con precio')])
 
     def test_checkout_total_cero_por_cupon(self):
         cupon = Cupon.objects.create(

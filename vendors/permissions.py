@@ -1,4 +1,5 @@
-from rest_framework.permissions import BasePermission
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.permissions import BasePermission, IsAuthenticated
 
 
 def get_vendor_for_user(user):
@@ -114,6 +115,29 @@ class IsVendorOrWarehouseTeamMember(IsVendorOrTeamMember):
     """
 
     pass
+
+
+class VendorScopedMixin:
+    """
+    Mixin reutilizable para vistas NUEVAS (reporting, promociones de precio):
+    resuelve una sola vez el vendor del usuario autenticado (dueño o
+    TeamMember activo) y responde 403 si no tiene vendor asociado. Si la vista
+    expone get_queryset(), lo filtra por ese vendor.
+
+    No lo usan vistas existentes: evita cambiar su comportamiento actual.
+    """
+    permission_classes = [IsAuthenticated, IsVendorOrTeamMember]
+    vendor_field = 'vendor'
+
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        self.vendor = get_vendor_for_user(request.user)
+        if self.vendor is None:
+            raise PermissionDenied('Sin perfil de vendedor asociado.')
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        return qs.filter(**{self.vendor_field: self.vendor})
 
 
 class SuscripcionActivaPermission(BasePermission):

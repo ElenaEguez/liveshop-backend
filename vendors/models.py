@@ -77,6 +77,11 @@ class Vendor(models.Model):
         verbose_name="Descuento por transferencia (%)",
         help_text="Porcentaje de descuento aplicado al precio web por pago con transferencia. 0 = sin segundo precio.",
     )
+    promociones_web_habilitadas = models.BooleanField(
+        default=False,
+        verbose_name="Mostrar promociones en mi tienda web",
+        help_text="Actívelo solo cuando su tienda web muestre el precio con descuento.",
+    )
     precio_editable = models.BooleanField(
         default=True,
         verbose_name="Precio editable desde panel",
@@ -246,6 +251,11 @@ class Almacen(models.Model):
     )
     nombre = models.CharField(max_length=100)
     activo = models.BooleanField(default=True)
+    disponible_live_web = models.BooleanField(
+        default=True,
+        verbose_name='Vende en Live y tienda web',
+        help_text='Si está desmarcado, Live y la tienda web no consumen lotes de este almacén.',
+    )
 
     class Meta:
         verbose_name = 'Almacén'

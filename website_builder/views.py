@@ -17,6 +17,8 @@ from asgiref.sync import async_to_sync
 
 from vendors.models import Vendor
 from products.models import Product, ProductVariant, Category
+from products.costing import consumir_stock_venta
+from products.pricing import mejor_descuento_pedido
 from products.stock_service import (
     StockError,
     apply_stock_delta,
@@ -145,12 +147,28 @@ class PublicCatalogView(ListAPIView):
 
         return qs
 
+    def get_serializer(self, *args, **kwargs):
+        serializer = super().get_serializer(*args, **kwargs)
+        instance = args[0] if args else kwargs.get('instance')
+        if instance is not None:
+            from products.pricing import precios_vigentes_bulk
+            serializer.context['precios_bulk'] = precios_vigentes_bulk(list(instance), 'web')
+        return serializer
+
 
 class PublicProductDetailView(RetrieveAPIView):
     """GET /api/public/{vendor_slug}/products/{id}/ — detalle de producto."""
     permission_classes = [AllowAny]
     authentication_classes = []
     serializer_class = PublicProductSerializer
+
+    def get_serializer(self, *args, **kwargs):
+        serializer = super().get_serializer(*args, **kwargs)
+        instance = args[0] if args else kwargs.get('instance')
+        if instance is not None:
+            from products.pricing import precios_vigentes_bulk
+            serializer.context['precios_bulk'] = precios_vigentes_bulk([instance], 'web')
+        return serializer
 
     def get_object(self):
         vendor = get_object_or_404(Vendor, slug=self.kwargs['vendor_slug'])
@@ -264,22 +282,17 @@ class PublicCheckoutView(APIView):
                     errors.append(f"Ítem {i + 1}: {exc}")
                     continue
 
-                unit_price = product.price
                 resolved.append({
                     'product': product,
                     'variant': variant,
                     'variant_id': variant_id,
                     'quantity': qty,
-                    'unit_price': unit_price,
-                    'subtotal': unit_price * qty,
                 })
 
             if errors:
                 return Response({'errors': errors}, status=status.HTTP_400_BAD_REQUEST)
 
-            subtotal = sum(item['subtotal'] for item in resolved)
             cupon_codigo = (data.get('cupon_codigo') or '').strip()
-            descuento_cupon = Decimal('0')
             cupon = None
 
             if cupon_codigo:
@@ -295,12 +308,40 @@ class PublicCheckoutView(APIView):
                 if not cupon.aplica_live:
                     return Response({'error': 'Cupón no aplica para compras web.'}, status=status.HTTP_400_BAD_REQUEST)
 
-                if cupon.tipo == 'porcentaje':
-                    descuento_cupon = (subtotal * cupon.valor / 100).quantize(Decimal('0.01'))
-                else:
-                    descuento_cupon = min(cupon.valor, subtotal)
+            # ── Precio: SIEMPRE calculado en backend (nunca el que mande el
+            # cliente). N5: promoción y cupón no se combinan, gana el que deje
+            # menor total a pagar (products/pricing.py).
+            pricing_result = mejor_descuento_pedido(
+                [
+                    {'producto': item['product'], 'variante': item['variant'], 'cantidad': item['quantity']}
+                    for item in resolved
+                ],
+                cupon,
+                'web',
+            )
+            for item, linea in zip(resolved, pricing_result['lineas']):
+                item['unit_price'] = linea['precio_final']
+                item['subtotal'] = linea['precio_final'] * item['quantity']
+                item['precio_base'] = linea['precio_base']
+                item['descuento_promocion'] = linea['descuento']
+                item['promocion'] = linea['promocion']
 
-            total = max(subtotal - descuento_cupon, Decimal('0'))
+            # Ninguna línea puede quedar en Bs 0, tampoco después de la promoción.
+            lineas_en_cero = {
+                item['product'].id: item['product'].name
+                for item in resolved if item['unit_price'] <= 0
+            }
+            if lineas_en_cero:
+                return Response(
+                    {'errors': [
+                        _mensaje_producto_no_disponible_web(nombre)
+                        for nombre in lineas_en_cero.values()
+                    ]},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            descuento_cupon = pricing_result['descuento_cupon'] if pricing_result['usa_cupon'] else Decimal('0')
+            total = pricing_result['total']
             if total <= 0:
                 return _respuesta_no_disponible_web()
 
@@ -313,39 +354,42 @@ class PublicCheckoutView(APIView):
                 customer_address=data['customer_address'],
                 delivery_method=data['delivery_method'],
                 payment_method=data['payment_method'],
-                notes=(data['notes'] or '') + (f"\nCupón: {cupon_codigo} (-Bs {descuento_cupon})" if cupon_codigo else ''),
+                notes=(data['notes'] or '') + (
+                    f"\nCupón: {cupon_codigo} (-Bs {descuento_cupon})" if cupon_codigo and pricing_result['usa_cupon']
+                    else f"\nCupón: {cupon_codigo} no aplicado (una promoción deja un total menor)" if cupon_codigo
+                    else ''
+                ),
                 total_amount=total,
             )
 
-            # ── Create items and decrement stock ──────────────────────────
+            # ── Create items and decrement stock (PEPS/UEPS del vendor, D3) ─
             for item in resolved:
-                CartOrderItem.objects.create(
+                cart_item = CartOrderItem.objects.create(
                     order=order,
                     product=item['product'],
                     variant_id=item['variant_id'],
                     quantity=item['quantity'],
                     unit_price=item['unit_price'],
                     subtotal=item['subtotal'],
+                    precio_base=item['precio_base'],
+                    descuento_promocion=item['descuento_promocion'],
+                    promocion=item['promocion'],
                 )
-                inv = get_primary_inventory(item['product'].id)
-                if not inv or not inv.almacen:
-                    raise StockError(
-                        f"Sin almacén de inventario para '{item['product'].name}'."
-                    )
                 try:
-                    apply_stock_delta(
+                    consumir_stock_venta(
+                        vendor=vendor,
                         product=item['product'],
-                        almacen=inv.almacen,
-                        delta=-int(item['quantity']),
+                        quantity=int(item['quantity']),
+                        canal='web',
                         variant=item['variant'],
-                        motivo='venta_web',
-                        documento_ref=f'WEB-{order.id}',
+                        usuario=request.user if request.user.is_authenticated else None,
+                        documento_ref=f'WEB-{order.id}-{cart_item.id}',
                         notas=f'Pedido web #{order.id}',
                     )
                 except StockError as exc:
                     return Response({'errors': [str(exc)]}, status=status.HTTP_400_BAD_REQUEST)
 
-            if cupon:
+            if cupon and pricing_result['usa_cupon']:
                 cupon.usos_actuales += 1
                 cupon.save(update_fields=['usos_actuales'])
 
