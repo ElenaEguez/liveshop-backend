@@ -124,6 +124,21 @@ class TiendaPublicaPrecioCeroTests(APITestCase):
             [(self.category.id, 1)],
         )
 
+    def test_contador_de_categoria_excluye_productos_fuera_de_web(self):
+        fuera_de_web = self._producto('Solo POS', '80.00', self.category)
+        fuera_de_web.is_active_web = False
+        fuera_de_web.save(update_fields=['is_active_web'])
+
+        categorias = self.client.get(f'{BASE}/categories/').data
+        if isinstance(categorias, dict):
+            categorias = categorias['results']
+        catalogo = self.client.get(
+            f'{BASE}/products/', {'category': self.category.id},
+        )
+
+        self.assertEqual(categorias[0]['product_count'], 1)
+        self.assertEqual(catalogo.data['count'], 1)
+
     def test_vuelve_a_mostrarse_al_tener_precio(self):
         self.sin_precio.price = Decimal('50.00')
         self.sin_precio.save(update_fields=['price'])
