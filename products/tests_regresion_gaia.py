@@ -7,8 +7,8 @@ guardar con precio 0 explícito y recibir una compra que asigna Product.price.
 from datetime import date
 from decimal import Decimal
 
-from compras.models import Proveedor
-from products.models import Product
+from compras.models import OrdenCompra, OrdenCompraItem, Proveedor
+from products.models import Inventory, Product
 from products.tests_precio_cero import URL, _PrecioCeroBase
 from vendors.models import Almacen, Sucursal
 
@@ -68,3 +68,85 @@ class FlujoGaiaTests(_PrecioCeroBase):
         product.refresh_from_db()
         self.assertEqual(product.price, Decimal('150.00'))
         self.assertCanales(product, True)
+
+
+class ActualizarPreciosTests(FlujoGaiaTests):
+    """Corregir el precio de una compra recibida debe llegar a Product.price."""
+
+    # No repetir aquí la prueba heredada.
+    test_alta_edicion_y_recepcion_de_compra_asigna_precio = None
+
+    def setUp(self):
+        super().setUp()
+        self.producto = Product.objects.create(
+            vendor=self.vendor, name='Corset', price=Decimal('0'),
+        )
+        self.lote = Inventory.objects.create(
+            product=self.producto, almacen=self.almacen, quantity=5,
+        )
+
+    def _item(self, precio, orden=None):
+        orden = orden or OrdenCompra.objects.create(
+            vendor=self.vendor, almacen=self.almacen, proveedor=self.proveedor,
+            fecha=date.today(), estado='recibida',
+        )
+        return OrdenCompraItem.objects.create(
+            orden=orden, producto=self.producto, almacen=self.almacen,
+            cantidad=5, precio_unitario=Decimal('0'),
+            precio_venta_sugerido=Decimal(precio), precio_venta_es_manual=True,
+        )
+
+    def _corregir(self, item, precio):
+        response = self.client.patch(
+            f'{URL_ORDENES}{item.orden_id}/actualizar-precios/',
+            {'items': [{'id': item.id, 'precio_venta_sugerido': precio}]},
+            format='json',
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.producto.refresh_from_db()
+        return response
+
+    def _precio_producto(self, precio):
+        Product.objects.filter(pk=self.producto.pk).update(price=Decimal(precio))
+
+    def test_producto_en_cero_recibe_el_precio(self):
+        self._corregir(self._item('0'), '490.00')
+
+        self.assertEqual(self.producto.price, Decimal('490.00'))
+        self.lote.refresh_from_db()
+        self.assertEqual(self.lote.precio_venta, Decimal('490.00'))
+
+    def test_ultima_compra_actualiza_el_precio(self):
+        self._item('100.00')
+        ultima = self._item('150.00')
+        self._precio_producto('150.00')
+
+        self._corregir(ultima, '180.00')
+
+        self.assertEqual(self.producto.price, Decimal('180.00'))
+
+    def test_compra_antigua_no_pisa_el_precio_vigente(self):
+        antigua = self._item('100.00')
+        self._item('150.00')
+        self._precio_producto('150.00')
+
+        self._corregir(antigua, '120.00')
+
+        self.assertEqual(self.producto.price, Decimal('150.00'))
+
+    def test_linea_repetida_manda_la_ultima_como_en_la_recepcion(self):
+        primera = self._item('100.00')
+        self._item('150.00', orden=primera.orden)
+        self._precio_producto('150.00')
+
+        self._corregir(primera, '120.00')
+
+        self.assertEqual(self.producto.price, Decimal('150.00'))
+
+    def test_lote_agotado_tambien_actualiza_el_producto(self):
+        item = self._item('0')
+        Inventory.objects.filter(pk=self.lote.pk).update(quantity=0)
+
+        self._corregir(item, '490.00')
+
+        self.assertEqual(self.producto.price, Decimal('490.00'))

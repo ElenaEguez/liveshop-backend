@@ -270,6 +270,16 @@ def _procesar_recepcion_inventario(orden):
     orden._inventario_recepcion_aplicado = True
 
 
+def _es_ultima_compra_recibida(item):
+    """True si ninguna línea recibida posterior fija el precio del producto."""
+    return not OrdenCompraItem.objects.filter(
+        Q(orden_id__gt=item.orden_id) | Q(orden_id=item.orden_id, id__gt=item.id),
+        producto_id=item.producto_id,
+        orden__estado='recibida',
+        precio_venta_sugerido__gt=0,
+    ).exists()
+
+
 def _inventory_lote_item_compra(item, orden):
     """
     Sin FK directa OrdenCompraItem → Inventory.
@@ -559,6 +569,9 @@ class OrdenCompraViewSet(viewsets.ModelViewSet):
         """
         Edita precio_venta_sugerido de ítems en orden recibida y actualiza
         Inventory.precio_venta del lote PEPS correspondiente.
+
+        También actualiza Product.price (el que usa la tienda web) si está en 0
+        o si el ítem es la última compra recibida del producto.
         """
         orden = self.get_object()
 
@@ -625,6 +638,11 @@ class OrdenCompraViewSet(viewsets.ModelViewSet):
                     'costo_unitario_total',
                     'subtotal',
                 ])
+
+                producto = item.producto
+                if producto.price <= 0 or _es_ultima_compra_recibida(item):
+                    producto.price = nuevo_precio
+                    producto.save(update_fields=['price'])
 
                 inv = _inventory_lote_item_compra(item, orden)
                 if inv:
