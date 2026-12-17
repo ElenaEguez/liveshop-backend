@@ -7,11 +7,11 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 
 from compras.models import OrdenCompra, Proveedor
-from products.models import Product
+from products.models import Product, ProductVariant
 from vendors.models import Almacen, Sucursal, Vendor
 
 
-class OrdenCompraCreateTests(TestCase):
+class OrdenCompraBase(TestCase):
     def setUp(self):
         user = get_user_model().objects.create_user(
             email='oc-create@test.com',
@@ -56,6 +56,8 @@ class OrdenCompraCreateTests(TestCase):
         self.client.force_authenticate(user=user)
         self.url = '/api/v1/compras/ordenes/'
 
+
+class OrdenCompraCreateTests(OrdenCompraBase):
     def _payload(self):
         return {
             'proveedor': self.proveedor.id,
@@ -100,3 +102,74 @@ class OrdenCompraCreateTests(TestCase):
         self.assertEqual(res.status_code, 201, res.content)
         orden = OrdenCompra.objects.filter(vendor=self.vendor_a).latest('id')
         self.assertEqual(orden.numero, '000006')
+
+
+class OrdenCompraFiltrosTests(OrdenCompraBase):
+    def setUp(self):
+        super().setUp()
+        self.product.internal_code = 'COD-77'
+        self.product.save()
+        otro = Product.objects.create(vendor=self.vendor_a, name='Falda', price=50)
+        self.ids = {}
+        for dia, productos in ((10, [self.product, self.product]), (16, [otro]), (19, [otro])):
+            orden = OrdenCompra.objects.create(
+                vendor=self.vendor_a, fecha=date(2026, 12, dia), estado='pendiente',
+            )
+            for p in productos:
+                orden.items.create(producto=p, cantidad=1, precio_unitario=10)
+            self.ids[dia] = orden.id
+
+    def _dias(self, **params):
+        res = self.client.get(self.url, params)
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(res.data['count'], len(res.data['results']))
+        return [int(o['fecha'][-2:]) for o in res.data['results']]
+
+    def test_filtro_fechas_incluye_bordes(self):
+        self.assertEqual(self._dias(fecha_desde='2026-12-16', fecha_hasta='2026-12-19'), [19, 16])
+        self.assertEqual(self._dias(fecha_desde='2026-12-16', fecha_hasta='2026-12-16'), [16])
+
+    def test_filtro_producto_sin_duplicar_orden(self):
+        self.assertEqual(self._dias(producto='producto TEST'), [10])
+        self.assertEqual(self._dias(producto='cod-77'), [10])
+
+    def test_filtros_combinados(self):
+        self.assertEqual(self._dias(producto='falda', fecha_hasta='2026-12-16'), [16])
+
+    def test_fecha_invalida(self):
+        for valor in ('ayer', '2026-02-31'):
+            res = self.client.get(self.url, {'fecha_desde': valor})
+            self.assertEqual(res.status_code, 400)
+
+
+class OrdenCompraErroresPorLineaTests(OrdenCompraBase):
+    def test_indica_todas_las_lineas_y_no_guarda(self):
+        vestido = Product.objects.create(
+            vendor=self.vendor_a, name='VESTIDO', price=10, internal_code='V-9',
+        )
+        v = ProductVariant.objects.create(product=vestido, talla='M', color='Rojo')
+        base = {'producto': vestido.id, 'cantidad': 9, 'precio_unitario': '5'}
+        payload = {
+            'fecha': '2026-12-16', 'almacen': self.almacen.id, 'estado': 'pendiente',
+            'items': [
+                {'producto': self.product.id, 'cantidad': 1, 'precio_unitario': '5'},
+                {**base, 'distribuciones': []},
+                {**base, 'distribuciones': [{'variante': v.id, 'cantidad': 9}]},
+                {**base, 'distribuciones': [{'variante': v.id, 'cantidad': 4}]},
+            ],
+        }
+        res = self.client.post(self.url, payload, format='json')
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual([e['linea'] for e in res.data['errores_lineas']], [2, 4])
+        self.assertIn('Línea 2: "VESTIDO" (cód. V-9)', res.data['error'])
+        self.assertFalse(OrdenCompra.objects.exists())
+
+        payload['items'] = [payload['items'][0], payload['items'][2]]
+        res = self.client.post(self.url, payload, format='json')
+        self.assertEqual(res.status_code, 201, res.content)
+        res = self.client.put(
+            f"{self.url}{res.data['id']}/",
+            {**payload, 'items': [{**base, 'distribuciones': []}]}, format='json',
+        )
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(res.data['errores_lineas'][0]['linea'], 1)

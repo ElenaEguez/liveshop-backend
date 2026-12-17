@@ -13,6 +13,7 @@ from decimal import Decimal, InvalidOperation
 
 from django.db import transaction
 from django.db.utils import IntegrityError
+from django.utils.dateparse import parse_date
 
 from products.models import Product, ProductVariant, Inventory
 from products.price_service import fijar_precio_venta
@@ -71,6 +72,20 @@ def _optional_int(val):
         return int(val)
     except (TypeError, ValueError):
         return None
+
+
+def _fecha_filtro(params, nombre):
+    """Fecha AAAA-MM-DD de un filtro; None si no se envió, error 400 si es inválida."""
+    valor = (params.get(nombre) or '').strip()
+    if not valor:
+        return None
+    try:
+        fecha = parse_date(valor)
+    except ValueError:
+        fecha = None
+    if fecha is None:
+        raise ValidationError({nombre: 'Fecha inválida. Use el formato AAAA-MM-DD.'})
+    return fecha
 
 
 def _prepare_orden_item_row(raw):
@@ -142,51 +157,77 @@ def _items_missing_almacen(items_data, orden_almacen_id=None):
     return False
 
 
+class ItemsCompraInvalidos(ValueError):
+    """Errores por línea de la orden: lista de (número de línea desde 1, mensaje)."""
+
+    def __init__(self, errores):
+        self.errores = errores
+        super().__init__('\n'.join(f'Línea {n}: {msg}' for n, msg in errores))
+
+    def response(self):
+        return Response({
+            'error': str(self),
+            'errores_lineas': [
+                {'linea': n, 'mensaje': msg} for n, msg in self.errores
+            ],
+        }, status=400)
+
+
 def _validate_compra_items(vendor, prepared_rows):
-    """prepared_rows: list of (item_row dict, dist_list | None)."""
-    for item_row, dist_list in prepared_rows:
-        pid = item_row.get('producto_id')
-        if not pid:
-            raise ValueError('Cada ítem debe incluir un producto.')
+    """prepared_rows: list of (item_row dict, dist_list | None). Informa todas las líneas con error."""
+    errores = []
+    for numero, (item_row, dist_list) in enumerate(prepared_rows, start=1):
         try:
-            producto = Product.objects.get(pk=pid, vendor=vendor)
-        except Product.DoesNotExist as exc:
-            raise ValueError('Producto no encontrado o no pertenece a su tienda.') from exc
+            _validate_compra_item(vendor, item_row, dist_list)
+        except ValueError as exc:
+            errores.append((numero, str(exc)))
+    if errores:
+        raise ItemsCompraInvalidos(errores)
 
-        var_qs = ProductVariant.objects.filter(product=producto, is_active=True)
-        has_variants = var_qs.exists()
-        cantidad = item_row.get('cantidad', 1)
 
-        if has_variants:
-            if not dist_list:
-                raise ValueError(
-                    f'"{producto.name}": indique la distribución por variantes '
-                    f'(cantidad por talla/color). La suma debe ser {cantidad} uds.'
-                )
-            total_dist = sum(d['cantidad'] for d in dist_list)
-            if total_dist != cantidad:
-                raise ValueError(
-                    f'"{producto.name}": la suma por variante ({total_dist}) debe igualar '
-                    f'la cantidad total del ítem ({cantidad}).'
-                )
-            seen_v = set()
-            for d in dist_list:
-                vid = d['variante_id']
-                if vid in seen_v:
-                    raise ValueError(f'"{producto.name}": variante repetida en la distribución.')
-                seen_v.add(vid)
-                try:
-                    ProductVariant.objects.get(pk=vid, product=producto, is_active=True)
-                except ProductVariant.DoesNotExist as exc:
-                    raise ValueError(
-                        f'"{producto.name}": variante no válida para este producto.'
-                    ) from exc
-            item_row['variante_id'] = None
-        else:
-            if dist_list:
-                raise ValueError(
-                    f'"{producto.name}" no tiene variantes; no envíe "distribuciones".'
-                )
+def _validate_compra_item(vendor, item_row, dist_list):
+    pid = item_row.get('producto_id')
+    if not pid:
+        raise ValueError('Cada ítem debe incluir un producto.')
+    try:
+        producto = Product.objects.get(pk=pid, vendor=vendor)
+    except Product.DoesNotExist as exc:
+        raise ValueError('Producto no encontrado o no pertenece a su tienda.') from exc
+
+    # Hay muchos productos con el mismo nombre: el código permite distinguirlos.
+    nombre = f'"{producto.name}"'
+    if producto.internal_code:
+        nombre += f' (cód. {producto.internal_code})'
+    cantidad = item_row.get('cantidad', 1)
+    activas = set(
+        ProductVariant.objects.filter(product=producto, is_active=True)
+        .values_list('pk', flat=True)
+    )
+
+    if not activas:
+        if dist_list:
+            raise ValueError(
+                f'{nombre} ya no tiene variantes. Elimine la línea y vuelva a agregarla.'
+            )
+        return
+
+    if not dist_list:
+        raise ValueError(
+            f'{nombre}: indique la distribución por variantes '
+            f'(cantidad por talla/color). La suma debe ser {cantidad} uds.'
+        )
+    total_dist = sum(d['cantidad'] for d in dist_list)
+    if total_dist != cantidad:
+        raise ValueError(
+            f'{nombre}: la suma por variante ({total_dist}) debe igualar '
+            f'la cantidad total del ítem ({cantidad}).'
+        )
+    ids = [d['variante_id'] for d in dist_list]
+    if len(ids) != len(set(ids)):
+        raise ValueError(f'{nombre}: variante repetida en la distribución.')
+    if not set(ids) <= activas:
+        raise ValueError(f'{nombre}: variante no válida para este producto.')
+    item_row['variante_id'] = None
 
 
 def _persist_items(orden, items_data, orden_almacen_id):
@@ -359,6 +400,22 @@ class OrdenCompraViewSet(viewsets.ModelViewSet):
         numero = self.request.query_params.get('numero', '').strip()
         if numero:
             qs = qs.filter(numero__icontains=numero)
+        fecha_desde = _fecha_filtro(self.request.query_params, 'fecha_desde')
+        if fecha_desde:
+            qs = qs.filter(fecha__gte=fecha_desde)
+        fecha_hasta = _fecha_filtro(self.request.query_params, 'fecha_hasta')
+        if fecha_hasta:
+            qs = qs.filter(fecha__lte=fecha_hasta)
+        producto = (self.request.query_params.get('producto') or '').strip()
+        if producto:
+            # Subconsulta: una orden con varias líneas coincidentes sale una sola vez.
+            qs = qs.filter(pk__in=OrdenCompraItem.objects.filter(
+                Q(producto__name__icontains=producto)
+                | Q(producto__internal_code__icontains=producto)
+                | Q(producto__barcode__icontains=producto)
+                | Q(producto__sku__icontains=producto),
+                orden__vendor=vendor,
+            ).values('orden_id'))
         return qs.order_by('-fecha', '-created_at')
 
     def perform_destroy(self, instance):
@@ -397,8 +454,8 @@ class OrdenCompraViewSet(viewsets.ModelViewSet):
             )
         try:
             _validate_compra_items(vendor, prepared)
-        except ValueError as exc:
-            return Response({'error': str(exc)}, status=400)
+        except ItemsCompraInvalidos as exc:
+            return exc.response()
 
         try:
             with transaction.atomic():
@@ -469,8 +526,8 @@ class OrdenCompraViewSet(viewsets.ModelViewSet):
         if items_data:
             try:
                 _validate_compra_items(vendor, prepared)
-            except ValueError as exc:
-                return Response({'error': str(exc)}, status=400)
+            except ItemsCompraInvalidos as exc:
+                return exc.response()
 
         with transaction.atomic():
             serializer = self.get_serializer(
